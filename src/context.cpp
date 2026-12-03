@@ -209,8 +209,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         // get candidate list
         auto& word = chain[cursor];
         if(!word.has_candidates()) {
-            auto dic  = share.primary_vocabulary;
-            auto dics = std::vector<MeCabModel*>{dic.get()};
+            auto dics = std::vector<const Dictionary*>{share.primary_vocabulary.get()};
             for(auto& dic : share.additional_vocabularies) {
                 dics.emplace_back(dic.get());
             }

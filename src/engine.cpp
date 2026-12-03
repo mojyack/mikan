@@ -1,14 +1,12 @@
-#include <array>
 #include <filesystem>
 #include <fstream>
-#include <unordered_set>
 
+#include "converter.hpp"
 #include "engine.hpp"
 #include "macros/unwrap.hpp"
 #include "misc.hpp"
 #include "util/charconv.hpp"
 #include "util/split.hpp"
-#include "util/string-map.hpp"
 
 namespace {
 auto split_strip(const std::string_view str, const std::string_view dlm = " ") -> std::vector<std::string_view> {
@@ -16,8 +14,6 @@ auto split_strip(const std::string_view str, const std::string_view dlm = " ") -
     std::erase(vec, "");
     return vec;
 }
-
-using StringSet = std::unordered_set<std::string, internal::StringHash, std::ranges::equal_to>;
 } // namespace
 
 namespace mikan::engine {
@@ -37,44 +33,21 @@ auto build_raw_and_constraints(const WordChain& chain, const bool ignore_protect
     return std::make_pair(buffer, feature_constriants);
 }
 
-auto load_text_dictionary(const char* const path, std::vector<ConvDef>& defs) -> bool {
+auto load_text_dictionary(const char* const path, std::vector<UserEntry>& defs) -> bool {
     ensure(std::filesystem::is_regular_file(path), "not a file {}", path);
     auto source = std::fstream(path);
     auto line   = std::string();
     while(std::getline(source, line)) {
         const auto elms = split_strip(line, ",");
-        auto       def  = ConvDef();
         if(elms.size() != 2) {
             WARN(R"(failed to parse line "{}" of file {})", line, path);
             continue;
         }
-        defs.emplace_back(ConvDef{std::string(elms[0]), std::string(elms[1])});
+        defs.emplace_back(UserEntry{std::string(elms[0]), std::string(elms[1])});
     }
     return true;
 }
 
-auto set_constraints(MeCab::Lattice& lattice, const std::vector<FeatureConstriant>& constraints) -> void {
-    for(const auto& c : constraints) {
-        const auto& word    = *c.word;
-        const auto  feature = word.protection == ProtectionLevel::PreserveTranslation ? word.feature().data() : "*";
-        lattice.set_feature_constraint(c.begin, c.end, feature);
-    }
-}
-
-auto parse_nodes(MeCab::Lattice& lattice, const bool needs_parsed_feature) -> std::pair<std::string, WordChain> {
-    auto parsed         = WordChain();
-    auto parsed_feature = std::string();
-    for(const auto* node = lattice.bos_node(); node; node = node->next) {
-        if(node->stat == MECAB_BOS_NODE || node->stat == MECAB_EOS_NODE) {
-            continue;
-        }
-        parsed.emplace_back(Word::from_node(*node));
-        if(needs_parsed_feature) {
-            parsed_feature += node->feature;
-        }
-    }
-    return std::make_pair(parsed_feature, parsed);
-}
 } // namespace
 
 auto Engine::parse_configuration_line(const std::string_view line) -> bool {
@@ -126,56 +99,17 @@ auto Engine::load_configuration() -> bool {
     return true;
 }
 
-auto Engine::merge_dictionaries(const char* const path) const -> bool {
-    auto to_compile = std::vector<ConvDef>();
+auto Engine::reload_user_dictionary() -> bool {
+    auto entries = std::vector<UserEntry>();
 
     const auto defines_path = get_user_cache_dir() + "/defines.txt";
     if(std::filesystem::is_regular_file(defines_path)) {
-        load_text_dictionary(defines_path.data(), to_compile);
+        load_text_dictionary(defines_path.data(), entries);
     }
-
     for(const auto& dict : user_dictionary_paths) {
-        load_text_dictionary(dict.data(), to_compile);
+        load_text_dictionary(dict.data(), entries);
     }
-
-    {
-        auto file = std::ofstream(path);
-        for(const auto& def : to_compile) {
-            std::println(file, "{},0,0,0,{}", def.raw, def.converted);
-        }
-    }
-    return true;
-}
-
-auto Engine::compile_and_reload_user_dictionary() -> bool {
-    const auto tmpdir = std::format("/tmp/mikan-{}", getpid());
-    std::filesystem::create_directories(tmpdir);
-
-    const auto csv_path = tmpdir + "/dict.csv";
-    const auto bin_path = tmpdir + "/dict.bin";
-    merge_dictionaries(csv_path.data());
-
-    auto command = std::string();
-    command += dictionary_compiler_path;
-    command += " -d ";
-    command += system_dictionary_path;
-    command += " -u ";
-    command += bin_path;
-    command += " -f utf-8 -t utf-8 ";
-    command += csv_path;
-    command += " >& /dev/null";
-    const auto code = system(command.data());
-
-    reload_dictionary(bin_path.data());
-
-    std::filesystem::remove_all(tmpdir);
-
-    ensure(code == 0);
-    return true;
-}
-
-auto Engine::reload_dictionary(const char* const user_dict) -> bool {
-    share.primary_vocabulary = std::make_shared<MeCabModel>(system_dictionary_path.data(), user_dict, true);
+    share.primary_vocabulary->user_entries = std::move(entries);
     return true;
 }
 
@@ -185,25 +119,20 @@ auto Engine::convert_wordchain(const WordChain& source, const bool best_only, co
     auto result                   = WordChains();
     const auto [raw, constraints] = build_raw_and_constraints(source, ignore_protection);
     {
-        auto  dic     = share.primary_vocabulary;
-        auto& lattice = *dic->lattice;
-        lattice.set_request_type(best_only ? MECAB_ONE_BEST : MECAB_NBEST);
-        lattice.set_sentence(raw.data());
-        set_constraints(lattice, constraints);
-        dic->tagger->parse(&lattice);
-
-        auto found_features = StringSet();
-        while(1) {
-            auto [features, parsed] = parse_nodes(lattice, true);
-            if(!found_features.contains(features)) {
-                result.emplace_back(parsed);
-                found_features.emplace(std::move(features));
-            }
-            if(!lattice.next() || result.size() >= N_BEST_LIMIT) {
-                break;
+        auto cs = std::vector<Constraint>();
+        for(const auto& c : constraints) {
+            const auto& word = *c.word;
+            cs.push_back({c.begin, c.end, word.protection == ProtectionLevel::PreserveTranslation ? std::optional<std::string_view>(word.feature()) : std::nullopt});
+        }
+        for(const auto& path : convert(*share.primary_vocabulary, raw, cs, best_only ? 1 : N_BEST_LIMIT)) {
+            auto& chain = result.emplace_back();
+            for(const auto& node : path) {
+                auto& word = chain.emplace_back(Word::from_raw(std::string(node.raw)));
+                if(node.known) {
+                    word.candidates.emplace_back(node.surface);
+                }
             }
         }
-        lattice.clear();
     }
     if(ignore_protection) {
         return result;
@@ -244,29 +173,29 @@ auto Engine::add_convert_definition(const std::string_view raw, const std::strin
         std::println(file, "{},{}", raw, converted);
     }
 
-    ensure(compile_and_reload_user_dictionary());
+    ensure(reload_user_dictionary());
     return true;
 }
 
 auto Engine::remove_convert_definition(const std::string_view raw) -> bool {
     const auto path = get_user_cache_dir() + "/defines.txt";
 
-    auto defs = std::vector<ConvDef>();
+    auto defs = std::vector<UserEntry>();
     ensure(load_text_dictionary(path.data(), defs));
 
     {
         auto file  = std::ofstream(path, std::ios_base::out);
         auto count = 0;
         for(const auto& def : defs) {
-            if(def.raw == raw) {
+            if(def.reading == raw) {
                 count += 1;
                 continue;
             }
-            std::println(file, "{},{}", def.raw, def.converted);
+            std::println(file, "{},{}", def.reading, def.surface);
         }
         ensure(count > 0, "no definitions matched");
     }
-    ensure(compile_and_reload_user_dictionary());
+    ensure(reload_user_dictionary());
     return true;
 }
 
@@ -274,28 +203,23 @@ Engine::Engine(Share& share)
     : share(share) {
     ASSERT(load_configuration(), "failed to load configuration");
     for(const auto& entry : std::filesystem::directory_iterator(share.dictionary_path)) {
-        if(entry.path().filename() == "system") {
-            system_dictionary_path = entry.path().string();
+        const auto& path = entry.path();
+        if(path.extension() != ".dic") {
+            continue;
+        }
+        auto dic = std::make_unique<Dictionary>();
+        if(!dic->open(path.c_str())) {
+            WARN("failed to load dictionary {}", path.string());
+            continue;
+        }
+        if(path.filename() == "system.dic") {
+            share.primary_vocabulary = std::move(dic);
         } else {
-            auto new_dic = std::unique_ptr<MeCabModel>();
-            try {
-                new_dic.reset(new MeCabModel(entry.path().string().data(), nullptr, false));
-            } catch(const std::runtime_error&) {
-                FCITX_WARN() << "failed to load addtional dictionary. " << entry.path();
-                continue;
-            }
-            share.additional_vocabularies.push_back(std::move(new_dic));
+            share.additional_vocabularies.push_back(std::move(dic));
         }
     }
-    ASSERT(!system_dictionary_path.empty(), "failed to find system dictionary");
-
-    if(const auto compiler_path = get_dictionary_compiler_path()) {
-        dictionary_compiler_path = compiler_path.value() + "/mecab-dict-index";
-        compile_and_reload_user_dictionary();
-    } else {
-        FCITX_WARN() << "missing dictionary compiler";
-        reload_dictionary();
-    }
+    ASSERT(share.primary_vocabulary, "failed to find system dictionary");
+    reload_user_dictionary();
 
     share.key_config.keys.resize(static_cast<size_t>(Actions::ActionsLimit));
     share.key_config[Actions::Backspace]         = {{FcitxKey_BackSpace}};

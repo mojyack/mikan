@@ -1,5 +1,7 @@
-#include "word.hpp"
+#include <algorithm>
+
 #include "misc.hpp"
+#include "word.hpp"
 
 namespace mikan {
 auto Word::get_data_size() const -> size_t {
@@ -47,44 +49,30 @@ auto Word::feature() const -> const std::string& {
     return ((Word*)this)->feature();
 }
 
-auto Word::from_node(const MeCab::Node& node) -> Word {
-    auto word = Word();
-    word.candidates.emplace_back(std::string(node.surface, node.length));
-    if(node.stat != MECAB_UNK_NODE) {
-        word.candidates.emplace_back(node.feature);
-    }
-    return word;
-}
-
 auto Word::from_raw(std::string raw) -> Word {
     auto word       = Word();
     word.candidates = {std::move(raw)};
     return word;
 }
 
-auto Word::from_dictionaries(std::span<MeCabModel*> dicts, const Word& source) -> Word {
+auto Word::from_dictionaries(const std::span<const Dictionary* const> dicts, const Word& source) -> Word {
     auto ret = Word();
     ret.candidates.emplace_back(source.candidates[0]);
     if(source.candidates.size() > 1) {
         ret.candidates.emplace_back(source.candidates[1]);
     }
 
-    const auto& raw = source.candidates[0];
+    const auto& raw     = source.candidates[0];
+    auto        entries = std::vector<Entry>();
     for(const auto dict : dicts) {
-        auto& lattice = *dict->lattice;
-        lattice.set_request_type(MECAB_NBEST);
-        lattice.set_sentence(raw.data());
-        lattice.set_feature_constraint(0, raw.size(), "*");
-        dict->tagger->parse(&lattice);
-        do {
-            for(const auto* node = lattice.bos_node(); node; node = node->next) {
-                if(node->stat != MECAB_NOR_NODE) {
-                    continue;
-                }
-                emplace_unique(ret.candidates, std::string(node->feature));
-            }
-        } while(lattice.next());
-        lattice.clear();
+        entries.clear();
+        dict->lookup(raw, entries);
+        // same order as a sentence consisting of only this word
+        const auto cost = [dict](const Entry& e) { return dict->connection(0, e.lid) + e.cost + dict->connection(e.rid, 0); };
+        std::ranges::stable_sort(entries, {}, cost);
+        for(const auto& e : entries) {
+            emplace_unique(ret.candidates, std::string(e.surface));
+        }
     }
 
     return ret;

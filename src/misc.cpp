@@ -2,10 +2,8 @@
 
 #include <fcitx-utils/utf8.h>
 
-#include "macros/unwrap.hpp"
 #include "misc.hpp"
 #include "romaji-table.hpp"
-#include "spawn/process.hpp"
 
 namespace {
 auto get_xdg_path(const char* const xdg_env_name, const char* const fallback_dir_name) -> std::string {
@@ -28,26 +26,6 @@ auto get_user_config_dir() -> std::string {
 
 auto get_user_cache_dir() -> std::string {
     return get_xdg_path("XDG_CACHE_HOME", ".cache");
-}
-
-auto get_dictionary_compiler_path() -> std::optional<std::string> {
-    auto outputs      = std::string();
-    auto process      = process::Process();
-    process.on_stdout = [&outputs](std::span<char> output) {
-        outputs.insert(outputs.end(), output.begin(), output.end());
-    };
-    const auto argv = std::vector{"/usr/bin/mecab-config", "--libexecdir", (const char*)nullptr};
-    ensure(process.start({.argv = argv}));
-    while(process.get_status() == process::Status::Running) {
-        ensure(process.collect_outputs());
-    }
-    unwrap(result, process.join());
-    ensure(result.code == 0);
-    ensure(!outputs.empty());
-    if(outputs.back() == '\n') {
-        outputs.pop_back();
-    }
-    return outputs;
 }
 
 auto u8tou32(const std::string_view u8) -> std::u32string {
@@ -90,7 +68,7 @@ auto kana_to_romaji(const std::string_view kana) -> std::optional<std::string> {
 }
 
 auto pop_back_u8(std::string& u8) -> char32_t {
-    auto u32 = u8tou32(u8);
+    auto       u32 = u8tou32(u8);
     const auto ret = u32.back();
     u32.pop_back();
     u8 = u32tou8(u32);

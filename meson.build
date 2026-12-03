@@ -7,22 +7,30 @@ shared_module('mikan',
   files(
     'src/command.cpp',
     'src/context.cpp',
+    'src/converter.cpp',
+    'src/dictionary.cpp',
     'src/engine.cpp',
     'src/lib.cpp',
-    'src/mecab-model.cpp',
     'src/misc.cpp',
     'src/romaji-index.cpp',
-    'src/spawn/process.cpp',
     'src/word.cpp',
   ),
   dependencies : [
     dependency('Fcitx5Core', version : ['>=5.1.11']),
     dependency('Fcitx5Utils'),
-    cpp.find_library('mecab'),
   ],
   name_prefix : '',
   install : true,
 )
+
+executable('mikan-dict-compile',
+  files('src/dict-compile.cpp', 'src/dictionary.cpp'),
+  install : true,
+)
+
+test('converter', executable('converter-test',
+  files('tests/converter-test.cpp', 'src/converter.cpp', 'src/dictionary.cpp'),
+))
 
 install_data('data/fcitx-mikan.conf', install_dir : get_option('datadir') / 'fcitx5/addon')
 install_data('data/mikan.conf', install_dir : get_option('datadir') / 'fcitx5/inputmethod')

@@ -2,7 +2,7 @@
 #include <span>
 
 #include "candidates.hpp"
-#include "mecab-model.hpp"
+#include "dictionary.hpp"
 
 namespace mikan {
 enum class ProtectionLevel {
@@ -26,8 +26,7 @@ struct Word : Candidates {
     auto feature() -> std::string&;
     auto feature() const -> const std::string&;
 
-    static auto from_node(const MeCab::Node& node) -> Word;
-    static auto from_dictionaries(std::span<MeCabModel*> dicts, const Word& source) -> Word;
+    static auto from_dictionaries(std::span<const Dictionary* const> dicts, const Word& source) -> Word;
     static auto from_raw(std::string raw) -> Word;
 };
 

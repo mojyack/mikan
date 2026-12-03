@@ -8,7 +8,6 @@
 namespace mikan {
 auto get_user_config_dir() -> std::string;
 auto get_user_cache_dir() -> std::string;
-auto get_dictionary_compiler_path() -> std::optional<std::string>;
 auto u8tou32(std::string_view u8) -> std::u32string;
 auto u32tou8(std::u32string_view u32) -> std::string;
 auto u32tou8(char32_t u32) -> std::string;

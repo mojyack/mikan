@@ -1,30 +1,13 @@
 # mikan
-A japanese input method engine powered by mecab
+A japanese input method engine
 
 https://github.com/user-attachments/assets/49903b53-235e-475b-a2fc-8cd7ce664628
 
 # Dependencies
 - fcitx 5
-- mecab
 # Install
 If you are using Arch Linux, these packages are available in AUR.  
-Just install `mecab-shogo82148-git`,`mikan-dictionary-git`,`fcitx5-mikan-git`
-## Build mecab
-```
-git clone --depth=1 https://github.com/shogo82148/mecab.git
-cd mecab/mecab
-./autogen.sh
-./configure
-make -j$(nproc)
-make install
-```
-## Build dictionary
-```
-git clone https://github.com/mojyack/mikan-dictionary.git
-cd mikan-dictionary
-./build.sh
-./install.sh /usr/share/mikan-im
-```
+Just install `mikan-dictionary-git`,`fcitx5-mikan-git`
 ## Build mikan
 ```
 git clone --recursive https://github.com/mojyack/mikan.git
@@ -32,6 +15,22 @@ cd mikan
 meson setup -Dprefix=/usr -Dlibdir=lib/fcitx5 -Dbuildtype=release build
 ninja -C build install
 ```
+
+## Build dictionary
+Dictionaries are built with `mikan-dict-compile`, installed with mikan.
+```
+git clone https://github.com/mojyack/mikan-dictionary.git
+cd mikan-dictionary
+./build.sh
+./install.sh /usr/share/mikan-im
+```
+## Dictionary format
+mikan loads `system.dic` in the dictionary directory as the system dictionary,
+and other `*.dic` files as additional vocabularies for word candidates.  
+`mikan-dict-compile OUTPUT [-m CONNECTION] [-u LID,RID,COST] LEXICON...` builds a dictionary from mozc style sources:
+- `LEXICON`: lines of `reading,lid,rid,cost,surface` (tab separated is also accepted)
+- `CONNECTION`: mozc `connection_single_column.txt` (optional for additional vocabularies)
+- `-u`: context ids and cost of unknown words (default `10,10,8000`)
 
 # Configurations
 Copy `docs/mikan.conf` to `$HOME/.config/mikan.conf` and modify it.  

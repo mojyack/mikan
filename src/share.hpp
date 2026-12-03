@@ -2,7 +2,7 @@
 #include <fcitx/instance.h>
 
 #include "configuration.hpp"
-#include "mecab-model.hpp"
+#include "dictionary.hpp"
 
 namespace mikan {
 enum class InsertSpaceOptions {
@@ -19,8 +19,8 @@ struct Share {
     std::string                              dictionary_path         = "/usr/share/mikan-im/dic";
     int                                      candidate_page_size     = 10;
     InsertSpaceOptions                       insert_space            = InsertSpaceOptions::Smart;
-    std::vector<std::unique_ptr<MeCabModel>> additional_vocabularies = {};
-    std::shared_ptr<MeCabModel>              primary_vocabulary      = {};
+    std::vector<std::unique_ptr<Dictionary>> additional_vocabularies = {};
+    std::unique_ptr<Dictionary>              primary_vocabulary      = {};
     KeyConfig                                key_config              = {};
 };
 } // namespace mikan

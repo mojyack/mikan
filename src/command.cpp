@@ -184,7 +184,7 @@ auto Context::handle_key_event_command(fcitx::KeyEvent& event) -> void {
             break;
         }
         if(ctx.command == "/reload") {
-            engine.compile_and_reload_user_dictionary();
+            engine.reload_user_dictionary();
             exit_command_mode();
         } else {
             share.instance->showCustomInputMethodInformation(&context, "unknown command");
