@@ -27,9 +27,10 @@ cd mikan-dictionary
 ## Dictionary format
 mikan loads `system.dic` in the dictionary directory as the system dictionary,
 and other `*.dic` files as additional vocabularies for word candidates.  
-`mikan-dict-compile OUTPUT [-m CONNECTION] [-u LID,RID,COST] LEXICON...` builds a dictionary from mozc style sources:
+`mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...` builds a dictionary from mozc style sources:
 - `LEXICON`: lines of `reading,lid,rid,cost,surface` (tab separated is also accepted)
 - `CONNECTION`: mozc `connection_single_column.txt` (optional for additional vocabularies)
+- `ID_DEF`: mozc `id.def`, makes brackets and punctuations act as sentence boundaries (recommended for the system dictionary)
 - `-u`: context ids and cost of unknown words (default `10,10,8000`)
 
 # Configurations

@@ -1,8 +1,11 @@
 // mikan-dict-compile: build a binary dictionary from mozc style sources
-// usage: mikan-dict-compile OUTPUT [-m CONNECTION] [-u LID,RID,COST] LEXICON...
+// usage: mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...
 //   CONNECTION: mozc connection_single_column.txt (first line N, then N*N costs)
+//   ID_DEF:     mozc id.def. brackets and punctuations get the connection costs of BOS,
+//               since mozc leaves the words following them almost untrained
 //   LEXICON:    lines of "reading,lid,rid,cost,surface" (tab separated is also accepted)
 //   -u:         context ids and cost of unknown words (default 10,10,8000)
+#include <cmath>
 #include <fstream>
 #include <print>
 
@@ -53,15 +56,34 @@ auto load_connection(const char* const path, std::vector<int16_t>& matrix) -> bo
     return true;
 }
 
+auto patch_boundaries(const char* const path, std::vector<int16_t>& matrix) -> bool {
+    const auto n = size_t(std::sqrt(matrix.size()));
+    ensure(n > 0, "-i requires -m");
+    auto file = std::ifstream(path);
+    ensure(file, "failed to open {}", path);
+    auto id  = size_t();
+    auto pos = std::string();
+    while(file >> id >> pos) {
+        if(pos.starts_with("記号,括弧開,") || pos.starts_with("記号,括弧閉,") || pos.starts_with("記号,句点,") || pos.starts_with("記号,読点,")) {
+            ensure(id < n, "context id out of range {}", id);
+            std::copy_n(matrix.begin(), n, matrix.begin() + id * n);
+        }
+    }
+    return true;
+}
+
 auto run(const int argc, const char* const argv[]) -> bool {
-    ensure(argc >= 3, "usage: {} OUTPUT [-m CONNECTION] [-u LID,RID,COST] LEXICON...", argv[0]);
+    ensure(argc >= 3, "usage: {} OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...", argv[0]);
     auto entries = std::vector<mikan::SourceEntry>();
     auto matrix  = std::vector<int16_t>();
     auto unk     = mikan::Entry{.lid = 10, .rid = 10, .cost = 8000};
+    auto id_def  = (const char*)nullptr;
     for(auto i = 2; i < argc; i += 1) {
         const auto arg = std::string_view(argv[i]);
         if(arg == "-m" && i + 1 < argc) {
             ensure(load_connection(argv[i += 1], matrix));
+        } else if(arg == "-i" && i + 1 < argc) {
+            id_def = argv[i += 1];
         } else if(arg == "-u" && i + 1 < argc) {
             const auto elms = split(argv[i += 1], ",");
             ensure(elms.size() == 3, "invalid -u argument");
@@ -72,6 +94,9 @@ auto run(const int argc, const char* const argv[]) -> bool {
         } else {
             ensure(load_lexicon(argv[i], entries));
         }
+    }
+    if(id_def != nullptr) {
+        ensure(patch_boundaries(id_def, matrix));
     }
     ensure(mikan::write_dictionary(argv[1], std::move(entries), matrix, unk));
     return true;
