@@ -1,2 +1,2 @@
-cutil https://github.com/mojyack/cutil.git d30e73283f864d8065b20fe91e2e8bf42dfa64dc
+cutil https://github.com/mojyack/cutil.git 9bab1bbd6cd836bc5d3062ed7b48131ea63e35fe
 cutil-macros https://github.com/mojyack/cutil-macros.git e3d95d06be45548f4bd5a195a6c9a54a7b24f072

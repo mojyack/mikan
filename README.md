@@ -5,24 +5,23 @@ https://github.com/user-attachments/assets/49903b53-235e-475b-a2fc-8cd7ce664628
 
 # Dependencies
 - fcitx 5
+- [submod](https://github.com/mojyack/submod) (to fetch source dependencies listed in `submodules.txt`)
 # Install
-If you are using Arch Linux, these packages are available in AUR.  
-Just install `mikan-dictionary-git`,`fcitx5-mikan-git`
+If you are using Arch Linux, just install `fcitx5-mikan-git` from AUR. It includes the dictionary.
 ## Build mikan
 ```
-git clone --recursive https://github.com/mojyack/mikan.git
+git clone https://github.com/mojyack/mikan.git
 cd mikan
+submod clone
 meson setup -Dprefix=/usr -Dlibdir=lib/fcitx5 -Dbuildtype=release build
 ninja -C build install
 ```
 
 ## Build dictionary
-Dictionaries are built with `mikan-dict-compile`, installed with mikan.
+After building mikan, `dictionary/build.sh` fetches mozc sources and builds `dictionary/dic/system.dic` with `build/mikan-dict-compile` (override with `MIKAN_DICT_COMPILE`).
 ```
-git clone https://github.com/mojyack/mikan-dictionary.git
-cd mikan-dictionary
-./build.sh
-./install.sh /usr/share/mikan-im
+./dictionary/build.sh
+cp -r dictionary/dic /usr/share/mikan-im
 ```
 ## Dictionary format
 mikan loads `system.dic` in the dictionary directory as the system dictionary,
