@@ -19,7 +19,7 @@ struct FileHeader {
     uint16_t unk_lid;
     uint16_t unk_rid;
     int16_t  unk_cost;
-    uint16_t padding;
+    uint16_t sahen_id; // context id of nouns which can be followed by "する", 0: none
 };
 static_assert(sizeof(FileHeader) == 24);
 
@@ -67,6 +67,7 @@ class Dictionary {
     auto lookup(std::string_view reading, std::vector<Entry>& out) const -> void;
     auto connection(uint16_t rid, uint16_t lid) const -> int;
     auto unknown() const -> Entry;
+    auto sahen_id() const -> uint16_t;
 
     Dictionary()                  = default;
     Dictionary(const Dictionary&) = delete;
@@ -81,5 +82,5 @@ struct SourceEntry {
     int16_t     cost;
 };
 
-auto write_dictionary(const char* path, std::vector<SourceEntry> entries, std::span<const int16_t> matrix, Entry unk) -> bool;
+auto write_dictionary(const char* path, std::vector<SourceEntry> entries, std::span<const int16_t> matrix, Entry unk, uint16_t sahen_id = 0) -> bool;
 } // namespace mikan

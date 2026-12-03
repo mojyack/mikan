@@ -11,13 +11,16 @@ struct Constraint {
 };
 
 struct Node {
-    std::string_view raw;
-    std::string_view surface;
-    bool             known; // false: unknown word, surface == raw
+    std::string_view raw; // typed keys
+    std::string      surface;
+    bool             known;   // false: unknown word
+    bool             english; // surface is the typed keys
 };
 
 using Path = std::vector<Node>;
 
+// keys: typed keys, romaji and english words
+// english: sorted lowercase english words
 // returns up to n_best paths with distinct surfaces, best first
-auto convert(const Dictionary& dic, std::string_view raw, std::span<const Constraint> constraints, size_t n_best) -> std::vector<Path>;
+auto convert(const Dictionary& dic, std::span<const std::string> english, std::string_view keys, std::span<const Constraint> constraints, size_t n_best) -> std::vector<Path>;
 } // namespace mikan

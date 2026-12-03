@@ -1,10 +1,11 @@
 // mikan-dict-compile: build a binary dictionary from mozc style sources
-// usage: mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...
+// usage: mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] [-s ID] LEXICON...
 //   CONNECTION: mozc connection_single_column.txt (first line N, then N*N costs)
 //   ID_DEF:     mozc id.def. brackets and punctuations get the connection costs of BOS,
 //               since mozc leaves the words following them almost untrained
 //   LEXICON:    lines of "reading,lid,rid,cost,surface" (tab separated is also accepted)
 //   -u:         context ids and cost of unknown words (default 10,10,8000)
+//   -s:         context id of sahen nouns, english words also get this id
 #include <cmath>
 #include <fstream>
 #include <print>
@@ -73,11 +74,12 @@ auto patch_boundaries(const char* const path, std::vector<int16_t>& matrix) -> b
 }
 
 auto run(const int argc, const char* const argv[]) -> bool {
-    ensure(argc >= 3, "usage: {} OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...", argv[0]);
+    ensure(argc >= 3, "usage: {} OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] [-s ID] LEXICON...", argv[0]);
     auto entries = std::vector<mikan::SourceEntry>();
     auto matrix  = std::vector<int16_t>();
     auto unk     = mikan::Entry{.lid = 10, .rid = 10, .cost = 8000};
     auto id_def  = (const char*)nullptr;
+    auto sahen   = uint16_t(0);
     for(auto i = 2; i < argc; i += 1) {
         const auto arg = std::string_view(argv[i]);
         if(arg == "-m" && i + 1 < argc) {
@@ -91,6 +93,9 @@ auto run(const int argc, const char* const argv[]) -> bool {
             unwrap(rid, from_chars<uint16_t>(elms[1]));
             unwrap(cost, from_chars<int16_t>(elms[2]));
             unk = {.lid = lid, .rid = rid, .cost = cost};
+        } else if(arg == "-s" && i + 1 < argc) {
+            unwrap(id, from_chars<uint16_t>(argv[i += 1]));
+            sahen = id;
         } else {
             ensure(load_lexicon(argv[i], entries));
         }
@@ -98,7 +103,7 @@ auto run(const int argc, const char* const argv[]) -> bool {
     if(id_def != nullptr) {
         ensure(patch_boundaries(id_def, matrix));
     }
-    ensure(mikan::write_dictionary(argv[1], std::move(entries), matrix, unk));
+    ensure(mikan::write_dictionary(argv[1], std::move(entries), matrix, unk, sahen));
     return true;
 }
 } // namespace

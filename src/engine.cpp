@@ -124,13 +124,12 @@ auto Engine::convert_wordchain(const WordChain& source, const bool best_only, co
             const auto& word = *c.word;
             cs.push_back({c.begin, c.end, word.protection == ProtectionLevel::PreserveTranslation ? std::optional<std::string_view>(word.feature()) : std::nullopt});
         }
-        for(const auto& path : convert(*share.primary_vocabulary, raw, cs, best_only ? 1 : N_BEST_LIMIT)) {
+        for(auto& path : convert(*share.primary_vocabulary, share.english_words, raw, cs, best_only ? 1 : N_BEST_LIMIT)) {
             auto& chain = result.emplace_back();
-            for(const auto& node : path) {
+            for(auto& node : path) {
                 auto& word = chain.emplace_back(Word::from_raw(std::string(node.raw)));
-                if(node.known) {
-                    word.candidates.emplace_back(node.surface);
-                }
+                word.candidates.emplace_back(std::move(node.surface));
+                word.english = node.english;
             }
         }
     }
@@ -161,6 +160,54 @@ auto Engine::convert_wordchain(const WordChain& source, const bool best_only, co
     }
 
     return result;
+}
+
+auto Engine::append_key(WordChain& chain, const char key, const size_t auto_commit_threshold) const -> std::string {
+    // if the last word is not modifiable, we have to append new one
+    if(chain.empty() || chain.back().protection != ProtectionLevel::None) {
+        chain.emplace_back(Word::from_raw(std::string(1, key)));
+    } else {
+        chain.back().raw() += key;
+    }
+    chain = convert_wordchain(chain, true)[0];
+
+    // auto commit
+    auto text = std::string();
+    if(chain.size() < auto_commit_threshold || chain.size() < 2) {
+        return text;
+    }
+    const auto commit_num = chain.size() - auto_commit_threshold + 1;
+    auto       on_holds   = 0uz;
+    for(auto i = 0uz; i <= commit_num; i += 1) {
+        // the last keys may be an english word in progress, which looks like broken romaji words
+        // ponytail: fixed key count, english words longer than this can be committed partially
+        constexpr auto keep_keys = 16uz;
+        auto           rest      = 0uz;
+        for(auto j = on_holds + 1; j < chain.size(); j += 1) {
+            rest += chain[j].raw().size();
+        }
+        if(rest < keep_keys) {
+            break;
+        }
+        // we have to ensure that the following word's translations will remain the same without this word
+        if(chain[on_holds].protection != ProtectionLevel::PreserveTranslation) {
+            auto copy = convert_wordchain(std::vector<Word>(chain.begin() + on_holds + 1, chain.end()), true)[0];
+            if(copy[0].feature() != chain[on_holds + 1].feature()) {
+                // translation result will be changed
+                // but maybe we can commit this word with next one
+                on_holds += 1;
+                continue;
+            }
+        }
+
+        // commit words
+        for(auto i = 0uz; i <= on_holds; i += 1) {
+            text += chain[0].feature();
+            chain.erase(chain.begin());
+        }
+        on_holds = 0;
+    }
+    return text;
 }
 
 auto Engine::add_convert_definition(const std::string_view raw, const std::string_view converted) -> bool {
@@ -219,6 +266,15 @@ Engine::Engine(Share& share)
         }
     }
     ASSERT(share.primary_vocabulary, "failed to find system dictionary");
+    if(auto file = std::ifstream(share.dictionary_path + "/english.txt")) {
+        auto line = std::string();
+        while(std::getline(file, line)) {
+            share.english_words.push_back(std::move(line));
+        }
+        std::ranges::sort(share.english_words);
+    } else {
+        WARN("failed to load english dictionary");
+    }
     reload_user_dictionary();
 
     share.key_config.keys.resize(static_cast<size_t>(Actions::ActionsLimit));
@@ -240,7 +296,8 @@ Engine::Engine(Share& share)
     share.key_config[Actions::GiveToRight]       = {{FcitxKey_K, fcitx::KeyState::Ctrl_Alt}};
     share.key_config[Actions::TakeFromLeft]      = {{FcitxKey_H, fcitx::KeyState::Ctrl_Alt}};
     share.key_config[Actions::TakeFromRight]     = {{FcitxKey_L, fcitx::KeyState::Ctrl_Alt}};
-    share.key_config[Actions::ConvertKatakana]   = {{FcitxKey_q}}; // not Q
+    share.key_config[Actions::ConvertKatakana]   = {{FcitxKey_Q, fcitx::KeyState::Ctrl}};
+    share.key_config[Actions::ConvertEnglish]    = {{FcitxKey_E, fcitx::KeyState::Ctrl}};
     share.key_config[Actions::EnterCommandMode]  = {{FcitxKey_slash}};
     share.key_config[Actions::ExitCommandMode]   = {{FcitxKey_Escape}};
 }

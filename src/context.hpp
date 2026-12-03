@@ -6,7 +6,6 @@
 
 #include "command.hpp"
 #include "engine.hpp"
-#include "romaji-index.hpp"
 #include "share.hpp"
 #include "wordchain-candidates.hpp"
 
@@ -19,8 +18,6 @@ class Context final : public fcitx::InputContextProperty {
 
   private:
     size_t              cursor; // word index
-    RomajiIndex         romaji_index;
-    std::string         to_kana;
     WordChainCandidates chains;
 
     std::optional<CommandModeContext> command_mode_context;
@@ -29,9 +26,9 @@ class Context final : public fcitx::InputContextProperty {
     auto get_current_chain() const -> const WordChain&;
     auto commit_wordchain() -> void;
     auto build_preedit_text() const -> fcitx::Text;
-    auto build_kana_text() const -> std::string;
+    auto build_keys_text() const -> std::string;
     auto apply_candidates() -> void;
-    auto auto_commit() -> void;
+    auto append_key(char key) -> void;
     auto handle_key_event_normal(fcitx::KeyEvent& event) -> void;
     auto handle_deactivate_normal() -> void;
 

@@ -19,21 +19,36 @@ ninja -C build install
 
 ## Build dictionary
 After building mikan, `dictionary/build.sh` fetches mozc sources and builds `dictionary/dic/system.dic` with `build/mikan-dict-compile` (override with `MIKAN_DICT_COMPILE`).
+It also generates `dictionary/dic/english.txt` from `/usr/share/dict/words` (`words` package on Arch Linux).
 ```
 ./dictionary/build.sh
 cp -r dictionary/dic /usr/share/mikan-im
 ```
+## Testing conversion
+`build/mikan-ime-harness` types each line of stdin through the engine like the input method does (without fcitx) and prints the committed text.
+It uses the same configuration and dictionaries as the input method.
+```
+echo 'kinoukattaMacBookdePythonwotukatta' | build/mikan-ime-harness
+```
 ## Dictionary format
 mikan loads `system.dic` in the dictionary directory as the system dictionary,
 and other `*.dic` files as additional vocabularies for word candidates.  
-`mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] LEXICON...` builds a dictionary from mozc style sources:
+`english.txt` in the dictionary directory is a list of lowercase english words, one per line.  
+`mikan-dict-compile OUTPUT [-m CONNECTION] [-i ID_DEF] [-u LID,RID,COST] [-s ID] LEXICON...` builds a dictionary from mozc style sources:
 - `LEXICON`: lines of `reading,lid,rid,cost,surface` (tab separated is also accepted)
 - `CONNECTION`: mozc `connection_single_column.txt` (optional for additional vocabularies)
 - `ID_DEF`: mozc `id.def`, makes brackets and punctuations act as sentence boundaries (recommended for the system dictionary)
 - `-u`: context ids and cost of unknown words (default `10,10,8000`)
+- `-s`: context id of sahen nouns, english words are also treated as them (e.g. `postした`)
 
 # Configurations
 Copy `docs/mikan.conf` to `$HOME/.config/mikan.conf` and modify it.  
+
+# English words
+English words can be typed directly, mixed with romaji.  
+Words containing uppercase letters are always english (e.g. `Google`, `AI`). Capitalized words not in the english dictionary are also accepted.
+Lowercase words in the english dictionary (4 or more letters) become english when they fit better than japanese.  
+A space after an english word is inserted as is.
 
 # Keybinds
 mikan uses vim-inspired keybinds.
@@ -43,6 +58,8 @@ mikan uses vim-inspired keybinds.
 - Alt+J/K: Merge previous/next and current word
 - Ctrl+Alt+H/J: Take/Give one character from/to previous word
 - Ctrl+Alt+L/K: Take/Give one character from/to next word
+- Ctrl+Q: Convert current word to katakana
+- Ctrl+E: Convert current word back to the typed keys (english)
 - Space: Start conversion of the whole sentence and select the next sentence candidate
 - Shift+Space: Select previous sentence candidate
 - Return: Commit sentence

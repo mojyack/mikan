@@ -21,6 +21,7 @@ struct Share {
     InsertSpaceOptions                       insert_space            = InsertSpaceOptions::Smart;
     std::vector<std::unique_ptr<Dictionary>> additional_vocabularies = {};
     std::unique_ptr<Dictionary>              primary_vocabulary      = {};
+    std::vector<std::string>                 english_words           = {}; // sorted, lowercase
     KeyConfig                                key_config              = {};
 };
 } // namespace mikan

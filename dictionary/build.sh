@@ -24,4 +24,10 @@ python ./convert-mozc-emoji.py
 # build
 MOZC_DIC=mozc/src/data/dictionary_oss
 mkdir -p dic
-${MIKAN_DICT_COMPILE:-../build/mikan-dict-compile} dic/system.dic -m $MOZC_DIC/connection_single_column.txt -i $MOZC_DIC/id.def $MOZC_DIC/dictionary*.txt source/system/emoji.csv
+# unknown words, including english words, are common nouns
+NOUN_ID=$(grep -m1 ' 名詞,一般,\*,\*,\*,\*,\*$' $MOZC_DIC/id.def | cut -d' ' -f1)
+SAHEN_ID=$(grep -m1 ' 名詞,サ変接続,\*,\*,\*,\*,\*$' $MOZC_DIC/id.def | cut -d' ' -f1)
+${MIKAN_DICT_COMPILE:-../build/mikan-dict-compile} dic/system.dic -m $MOZC_DIC/connection_single_column.txt -i $MOZC_DIC/id.def -u $NOUN_ID,$NOUN_ID,8000 -s $SAHEN_ID $MOZC_DIC/dictionary*.txt source/system/emoji.csv
+
+# english words, from the words package
+grep -xE '[A-Za-z]+' /usr/share/dict/words | tr A-Z a-z | sort -u > dic/english.txt

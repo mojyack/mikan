@@ -13,6 +13,7 @@ shared_module('mikan',
     'src/lib.cpp',
     'src/misc.cpp',
     'src/romaji-index.cpp',
+    'src/romaji.cpp',
     'src/word.cpp',
   ),
   dependencies : [
@@ -28,8 +29,16 @@ executable('mikan-dict-compile',
   install : true,
 )
 
+executable('mikan-ime-harness',
+  files('tools/ime-harness.cpp', 'src/converter.cpp', 'src/dictionary.cpp', 'src/engine.cpp', 'src/misc.cpp', 'src/romaji.cpp', 'src/word.cpp'),
+  dependencies : [
+    dependency('Fcitx5Core', version : ['>=5.1.11']),
+    dependency('Fcitx5Utils'),
+  ],
+)
+
 test('converter', executable('converter-test',
-  files('tests/converter-test.cpp', 'src/converter.cpp', 'src/dictionary.cpp'),
+  files('tests/converter-test.cpp', 'src/converter.cpp', 'src/dictionary.cpp', 'src/romaji.cpp'),
 ))
 
 install_data('data/fcitx-mikan.conf', install_dir : get_option('datadir') / 'fcitx5/addon')

@@ -63,13 +63,17 @@ auto Dictionary::unknown() const -> Entry {
     return Entry{{}, {}, header->unk_lid, header->unk_rid, header->unk_cost};
 }
 
+auto Dictionary::sahen_id() const -> uint16_t {
+    return header->sahen_id;
+}
+
 Dictionary::~Dictionary() {
     if(map != nullptr) {
         munmap(map, map_size);
     }
 }
 
-auto write_dictionary(const char* const path, std::vector<SourceEntry> entries, const std::span<const int16_t> matrix, const Entry unk) -> bool {
+auto write_dictionary(const char* const path, std::vector<SourceEntry> entries, const std::span<const int16_t> matrix, const Entry unk, const uint16_t sahen_id) -> bool {
     const auto matrix_size = uint32_t(std::sqrt(matrix.size()));
     ensure(size_t(matrix_size) * matrix_size == matrix.size(), "matrix is not square");
     std::ranges::stable_sort(entries, {}, &SourceEntry::reading);
@@ -84,7 +88,7 @@ auto write_dictionary(const char* const path, std::vector<SourceEntry> entries, 
         strings += e.surface;
     }
 
-    auto header = FileHeader{.matrix_size = matrix_size, .entry_count = uint32_t(entries.size()), .unk_lid = unk.lid, .unk_rid = unk.rid, .unk_cost = unk.cost, .padding = 0};
+    auto header = FileHeader{.matrix_size = matrix_size, .entry_count = uint32_t(entries.size()), .unk_lid = unk.lid, .unk_rid = unk.rid, .unk_cost = unk.cost, .sahen_id = sahen_id};
     std::memcpy(header.magic, dictionary_magic.data(), 8);
 
     auto file = std::ofstream(path, std::ios::binary);

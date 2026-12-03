@@ -24,6 +24,7 @@ enum class Actions : size_t {
     GiveToLeft,
     GiveToRight,
     ConvertKatakana,
+    ConvertEnglish,
     EnterCommandMode,
     ExitCommandMode,
     ActionsLimit,

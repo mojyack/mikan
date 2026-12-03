@@ -55,18 +55,17 @@ auto Word::from_raw(std::string raw) -> Word {
     return word;
 }
 
-auto Word::from_dictionaries(const std::span<const Dictionary* const> dicts, const Word& source) -> Word {
+auto Word::from_dictionaries(const std::span<const Dictionary* const> dicts, const Word& source, const std::string_view reading) -> Word {
     auto ret = Word();
     ret.candidates.emplace_back(source.candidates[0]);
     if(source.candidates.size() > 1) {
         ret.candidates.emplace_back(source.candidates[1]);
     }
 
-    const auto& raw     = source.candidates[0];
-    auto        entries = std::vector<Entry>();
+    auto entries = std::vector<Entry>();
     for(const auto dict : dicts) {
         entries.clear();
-        dict->lookup(raw, entries);
+        dict->lookup(reading, entries);
         // same order as a sentence consisting of only this word
         const auto cost = [dict](const Entry& e) { return dict->connection(0, e.lid) + e.cost + dict->connection(e.rid, 0); };
         std::ranges::stable_sort(entries, {}, cost);

@@ -3,6 +3,7 @@
 #include "macros/assert.hpp"
 #include "misc.hpp"
 #include "romaji-table.hpp"
+#include "romaji.hpp"
 
 namespace mikan {
 namespace {
@@ -43,6 +44,19 @@ auto cursor_in_words(const WordChain& chain, const size_t char_cursor) -> size_t
     }
     PANIC("invalid word chain");
 }
+
+auto word_kana(const WordChain& chain, const size_t index) -> std::string {
+    return keys_to_kana(chain[index].raw(), index + 1 < chain.size() ? std::string_view(chain[index + 1].raw()) : std::string_view());
+}
+
+// length of the keys to move when splitting words
+auto head_keys_length(const Word& word) -> size_t {
+    return word.english ? 1 : unit_length(word.raw());
+}
+
+auto tail_keys_length(const Word& word) -> size_t {
+    return word.english ? 1 : last_unit_length(word.raw());
+}
 } // namespace
 
 auto Context::get_current_chain() -> WordChain& {
@@ -60,16 +74,12 @@ auto Context::commit_wordchain() -> void {
     for(const auto& word : get_current_chain()) {
         text += word.feature();
     }
-    text += to_kana;
-    to_kana.clear();
     context.commitString(text);
 }
 
 auto Context::build_preedit_text() const -> fcitx::Text {
     auto preedit = fcitx::Text();
     if(chains.empty()) {
-        preedit.append(to_kana, fcitx::TextFormatFlag::Underline);
-        preedit.setCursor(to_kana.size());
         return preedit;
     }
     auto& chain = get_current_chain();
@@ -79,16 +89,7 @@ auto Context::build_preedit_text() const -> fcitx::Text {
     for(auto i = 0u; i < chain.size(); i += 1) {
         const auto& word = chain[i];
 
-        auto text = std::string();
-        if(i == cursor) {
-            if(!to_kana.empty()) {
-                text = word.raw() + to_kana;
-            } else {
-                text = word.feature();
-            }
-        } else {
-            text = word.feature();
-        }
+        auto       text         = word.feature();
         const auto insert_space = share.insert_space == InsertSpaceOptions::On || (share.insert_space == InsertSpaceOptions::Smart && (!is_current_last || has_branches));
         if(i == cursor && insert_space) {
             text = "[" + text + "]";
@@ -105,22 +106,20 @@ auto Context::build_preedit_text() const -> fcitx::Text {
     return preedit;
 }
 
-auto Context::build_kana_text() const -> std::string {
+auto Context::build_keys_text() const -> std::string {
     if(chains.empty()) {
-        return to_kana;
+        return {};
     }
     const auto& chain = get_current_chain();
 
     auto text = std::string();
-    for(const auto& word : chain) {
-        text += word.raw();
-        const auto last = &word + 1 == &get_current_chain().back();
+    for(auto i = 0uz; i < chain.size(); i += 1) {
+        text += chain[i].raw();
+        const auto last = i + 2 == chain.size();
         if(share.insert_space != InsertSpaceOptions::Off && !last) {
             text += " ";
         }
     }
-    text += to_kana;
-
     return text;
 }
 
@@ -133,40 +132,16 @@ auto Context::apply_candidates() -> void {
     context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
 }
 
-auto Context::auto_commit() -> void {
+auto Context::append_key(const char key) -> void {
     if(chains.empty()) {
-        return;
+        chains.reset({WordChain()});
+    } else {
+        chains.reset({get_current_chain()});
     }
-    auto& chain = get_current_chain();
-    if(chain.size() < share.auto_commit_threshold || chain.size() < 2) {
-        return;
-    }
-    const auto commit_num = chain.size() - share.auto_commit_threshold + 1;
-    auto       on_holds   = 0uz;
-    auto       commited   = false;
-    auto       text       = std::string();
-    for(auto i = 0uz; i <= commit_num; i += 1) {
-        // we have to ensure that the following word's translations will remain the same without this word
-        if(chain[on_holds].protection != ProtectionLevel::PreserveTranslation) {
-            auto copy = engine.convert_wordchain(std::vector<Word>(chain.begin() + on_holds + 1, chain.end()), true)[0];
-            if(copy[0].feature() != chain[on_holds + 1].feature()) {
-                // translation result will be changed
-                // but maybe we can commit this word with next one
-                on_holds += 1;
-                continue;
-            }
-        }
-
-        // commit words
-        for(auto i = 0uz; i <= on_holds; i += 1) {
-            text += chain[0].feature();
-            chain.erase(chain.begin());
-            cursor -= 1;
-        }
-        on_holds = 0;
-        commited = true;
-    }
-    if(commited) {
+    auto&      chain = get_current_chain();
+    const auto text  = engine.append_key(chain, key, share.auto_commit_threshold);
+    cursor           = chain.size() - 1;
+    if(!text.empty()) {
         context.commitString(text);
         apply_candidates();
     }
@@ -183,7 +158,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             break;
         }
         // do not enter to command mode while typing
-        if(!chains.empty() || !to_kana.empty()) {
+        if(!chains.empty()) {
             break;
         }
         command_mode_context.emplace();
@@ -214,8 +189,9 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
                 dics.emplace_back(dic.get());
             }
 
-            auto  new_word = Word::from_dictionaries(dics, word);
-            auto& cands    = new_word.candidates;
+            const auto kana     = word_kana(chain, cursor);
+            auto       new_word = Word::from_dictionaries(dics, word, kana);
+            auto&      cands    = new_word.candidates;
             if(cands.size() < 2) {
                 // the word does not have candidates,
                 // but we want to display candidate list anyway.
@@ -225,8 +201,12 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             // insert current feature to top
             cands.insert(cands.begin() + 2, word.feature());
             // then hiragana
-            if(word.raw() != word.feature()) {
-                cands.insert(cands.begin() + 3, word.raw());
+            if(kana != word.feature()) {
+                cands.insert(cands.begin() + 3, kana);
+            }
+            // typed keys at last
+            if(std::find(cands.begin() + 2, cands.end(), word.raw()) == cands.end()) {
+                cands.emplace_back(word.raw());
             }
             new_word.protection = ProtectionLevel::PreserveTranslation;
             word                = std::move(new_word);
@@ -266,29 +246,18 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         if(!share.key_config.match(Backspace, event)) {
             break;
         }
-        if(!to_kana.empty()) {
-            pop_back_u8(to_kana);
-            apply_candidates();
-            goto end;
-        }
         if(chains.empty()) {
             break;
         }
         chains.reset({get_current_chain()});
         auto& chain = get_current_chain();
 
+        // delete a key from the word
         auto& word = chain.back();
-
-        // delete character from the word
-        const auto back = pop_back_u8(word.raw());
+        word.raw().pop_back();
         word.protection = ProtectionLevel::None;
-
-        // try to disassemble the kana character into romaji
-        auto kana8 = std::array<char, FCITX_UTF8_MAX_LENGTH>();
-        fcitx_ucs4_to_utf8(back, kana8.data());
-        if(auto romaji = kana_to_romaji(kana8.data())) {
-            to_kana = std::move(*romaji);
-            pop_back_u8(to_kana);
+        if(word.raw().empty()) {
+            chain.pop_back();
         }
 
         chain = engine.convert_wordchain(chain, true)[0];
@@ -310,6 +279,12 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         }
         if(chains.empty()) {
             break;
+        }
+        // space after english word is a part of the text
+        if(action == ReinterpretNext && get_current_chain().back().english && !is_candidate_list_for(context, &chains)) {
+            append_key(' ');
+            apply_candidates();
+            goto end;
         }
 
         if(chains.get_data_size() < 2) {
@@ -339,12 +314,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             break;
         }
         if(chains.empty()) {
-            if(to_kana.empty()) {
-                break;
-            }
-            context.commitString(to_kana);
-            to_kana.clear();
-            goto end;
+            break;
         }
 
         commit_wordchain();
@@ -372,7 +342,6 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         }
 
         // move cursor
-        to_kana.clear();
         cursor = new_cursor;
         apply_candidates();
         goto end;
@@ -390,9 +359,10 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         chains.reset({get_current_chain()});
         auto& chain = get_current_chain();
 
-        const auto left   = action == SplitWordLeft;
-        const auto raw_32 = u8tou32(chain[cursor].raw());
-        if(raw_32.size() == 1) {
+        const auto left      = action == SplitWordLeft;
+        const auto raw       = chain[cursor].raw();
+        const auto split_pos = left ? head_keys_length(chain[cursor]) : raw.size() - tail_keys_length(chain[cursor]);
+        if(split_pos == 0 || split_pos >= raw.size()) {
             // cannot split this anymore
             goto end;
         }
@@ -404,10 +374,8 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         }
 
         // split 'a' into two
-        const auto split_pos = left ? 1 : raw_32.size() - 1;
-
-        a = Word::from_raw(u32tou8(raw_32.substr(0, split_pos)));
-        b = Word::from_raw(u32tou8(raw_32.substr(split_pos)));
+        a = Word::from_raw(raw.substr(0, split_pos));
+        b = Word::from_raw(raw.substr(split_pos));
 
         // protect them
         a.protection = ProtectionLevel::PreserveSeparation;
@@ -481,35 +449,23 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             goto end;
         }
 
-        auto& word         = chain[cursor];
-        auto& target       = chain[target_index];
-        auto  word_feature = u8tou32(word.raw());
-        auto  tarfeature   = u8tou32(target.raw());
-        if((take && tarfeature.size() == 1) || (!take && word_feature.size() == 1)) {
+        auto& word   = chain[cursor];
+        auto& target = chain[target_index];
+        auto& giver  = take ? target : word;
+        auto& taker  = take ? word : target;
+        // whether the keys move from the head of the giver
+        const auto head = action == TakeFromRight || action == GiveToLeft;
+        const auto size = head ? head_keys_length(giver) : tail_keys_length(giver);
+        if(size >= giver.raw().size()) {
             goto end;
         }
-        switch(*action) {
-        case TakeFromLeft:
-            word_feature = tarfeature.back() + word_feature;
-            tarfeature.pop_back();
-            break;
-        case TakeFromRight:
-            word_feature = word_feature + tarfeature.front();
-            tarfeature.erase(tarfeature.begin());
-            break;
-        case GiveToLeft:
-            tarfeature = tarfeature + word_feature.front();
-            word_feature.erase(word_feature.begin());
-            break;
-        case GiveToRight:
-            tarfeature = word_feature.back() + tarfeature;
-            word_feature.pop_back();
-            break;
-        default:
-            break;
+        if(head) {
+            taker.raw() += giver.raw().substr(0, size);
+            giver.raw().erase(0, size);
+        } else {
+            taker.raw().insert(0, giver.raw().substr(giver.raw().size() - size));
+            giver.raw().resize(giver.raw().size() - size);
         }
-        word.raw()        = u32tou8(word_feature);
-        target.raw()      = u32tou8(tarfeature);
         word.protection   = ProtectionLevel::PreserveSeparation;
         target.protection = ProtectionLevel::PreserveSeparation;
 
@@ -536,7 +492,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         auto& word = chain[cursor];
 
         auto katakana32 = std::u32string();
-        for(const auto c : u8tou32(word.raw())) {
+        for(const auto c : u8tou32(word_kana(chain, cursor))) {
             if(const auto p = hiragana_katakana_table.find(c); p != hiragana_katakana_table.end()) {
                 katakana32 += p->second;
             } else {
@@ -546,62 +502,40 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         word.candidates.resize(2);
         word.candidates[1] = u32tou8(katakana32);
         word.protection    = ProtectionLevel::PreserveTranslation;
+        word.english       = false;
 
         apply_candidates();
         goto end;
     } while(0);
 
-    // handle romaji
+    // handle convert english
     do {
-        const auto c8 = press_event_to_single_char(event);
-        if(!c8) {
+        if(!share.key_config.match(Actions::ConvertEnglish, event)) {
             break;
         }
-        if(!chains.empty()) {
-            chains.reset({get_current_chain()});
-            auto& chain = get_current_chain();
-            cursor      = chain.size() - 1;
+        if(chains.empty()) {
+            break;
         }
+        chains.reset({get_current_chain()});
+        auto& word = get_current_chain()[cursor];
 
-        to_kana += *c8;
-        auto filter_result = romaji_index.filter(to_kana);
-        if(filter_result.get<RomajiIndex::EmptyCache>()) {
-            to_kana       = *c8;
-            filter_result = romaji_index.filter(to_kana);
-            if(filter_result.get<RomajiIndex::EmptyCache>()) {
-                to_kana.clear();
-                break;
-            }
-        }
+        word.candidates.resize(2);
+        word.candidates[1] = word.raw();
+        word.protection    = ProtectionLevel::PreserveTranslation;
+        word.english       = true;
 
         apply_candidates();
-        if(auto data = filter_result.get<RomajiIndex::ExactOne>()) {
-            auto& exact = *data->result;
-            if(chains.empty()) {
-                auto word = Word::from_raw(std::move(exact.kana));
-                chains.reset({WordChain{word}});
-            } else {
-                auto& chain = get_current_chain();
-                auto  word  = &chain.back();
-                // is the last word is not modifiable, we have to append new one
-                if(word->protection != ProtectionLevel::None) {
-                    word = &chain.emplace_back(Word::from_raw(exact.kana));
-                } else {
-                    word->raw() += exact.kana;
-                }
-            }
+        goto end;
+    } while(0);
 
-            auto& chain = get_current_chain();
-            chain       = engine.convert_wordchain(chain, true)[0];
-            cursor      = chain.size() - 1;
-            auto_commit();
-
-            if(exact.refill != nullptr) {
-                to_kana = exact.refill;
-            } else {
-                to_kana.clear();
-            }
+    // handle keys
+    do {
+        const auto c8 = press_event_to_single_char(event);
+        if(!c8 || !std::isprint(*c8) || (*c8 == ' ' && chains.empty())) {
+            break;
         }
+        apply_candidates();
+        append_key(*c8);
         goto end;
     } while(0);
 
@@ -622,11 +556,11 @@ end:
     } else {
         const auto base = get_candidate_list_base(context);
         if(base == nullptr) {
-            context.inputPanel().setCandidateList(std::make_unique<KanaDisplay>(nullptr, build_kana_text()));
+            context.inputPanel().setCandidateList(std::make_unique<KanaDisplay>(nullptr, build_keys_text()));
             context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
         } else if(base->get_kind() == CandidateListKind::KanaDisplay) {
             const auto display = downcast<KanaDisplay>(base);
-            display->upate_text(build_kana_text());
+            display->upate_text(build_keys_text());
             context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
         }
     }
@@ -642,10 +576,6 @@ auto Context::handle_deactivate_normal() -> void {
     if(!chains.empty()) {
         commit_wordchain();
         chains.clear();
-    }
-    if(!to_kana.empty()) {
-        context.commitString(to_kana);
-        to_kana.clear();
     }
 }
 
