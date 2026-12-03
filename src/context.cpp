@@ -280,13 +280,6 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         if(chains.empty()) {
             break;
         }
-        // space after english word is a part of the text
-        if(action == ReinterpretNext && get_current_chain().back().english && !is_candidate_list_for(context, &chains)) {
-            append_key(' ');
-            apply_candidates();
-            goto end;
-        }
-
         if(chains.get_data_size() < 2) {
             chains.reset(engine.convert_wordchain(get_current_chain(), false));
         }

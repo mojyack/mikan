@@ -48,7 +48,7 @@ Copy `docs/mikan.conf` to `$HOME/.config/mikan.conf` and modify it.
 English words can be typed directly, mixed with romaji.  
 Words containing uppercase letters are always english (e.g. `Google`, `AI`). Capitalized words not in the english dictionary are also accepted.
 Lowercase words in the english dictionary (4 or more letters) become english when they fit better than japanese.  
-A space after an english word is inserted as is.
+Spaces are always inserted as is (half-width).
 
 # Keybinds
 mikan uses vim-inspired keybinds.
@@ -60,8 +60,9 @@ mikan uses vim-inspired keybinds.
 - Ctrl+Alt+L/K: Take/Give one character from/to next word
 - Ctrl+Q: Convert current word to katakana
 - Ctrl+E: Convert current word back to the typed keys (english)
-- Space: Start conversion of the whole sentence and select the next sentence candidate
-- Shift+Space: Select previous sentence candidate
+- Ctrl+M: Start conversion of the whole sentence and select the next sentence candidate
+- Ctrl+Shift+M: Select previous sentence candidate
+- Space: Insert a half-width space
 - Return: Commit sentence
 - Slash: Enter to command mode
 

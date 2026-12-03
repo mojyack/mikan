@@ -279,8 +279,8 @@ Engine::Engine(Share& share)
 
     share.key_config.keys.resize(static_cast<size_t>(Actions::ActionsLimit));
     share.key_config[Actions::Backspace]         = {{FcitxKey_BackSpace}};
-    share.key_config[Actions::ReinterpretNext]   = {{FcitxKey_space}};
-    share.key_config[Actions::ReinterpretPrev]   = {{FcitxKey_space, fcitx::KeyState::Shift}};
+    share.key_config[Actions::ReinterpretNext]   = {{FcitxKey_M, fcitx::KeyState::Ctrl}};
+    share.key_config[Actions::ReinterpretPrev]   = {{FcitxKey_M, fcitx::KeyState::Ctrl_Shift}};
     share.key_config[Actions::CandidateNext]     = {{FcitxKey_Down}, {FcitxKey_J, fcitx::KeyState::Ctrl}};
     share.key_config[Actions::CandidatePrev]     = {{FcitxKey_Up}, {FcitxKey_K, fcitx::KeyState::Ctrl}};
     share.key_config[Actions::CandidatePageNext] = {{FcitxKey_Left}};
