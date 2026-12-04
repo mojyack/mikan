@@ -78,6 +78,9 @@ auto Engine::parse_configuration_line(const std::string_view line) -> bool {
         } else {
             bail("invalid insert_space value {}", value);
         }
+    } else if(key == "jk_escape") {
+        ensure(value == "on" || value == "off", "invalid jk_escape value {}", value);
+        share.jk_escape = value == "on";
     } else if(key == "dictionaries") {
         share.dictionary_path = value;
     } else {

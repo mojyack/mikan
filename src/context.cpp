@@ -147,6 +147,26 @@ auto Context::append_key(const char key) -> void {
     }
 }
 
+auto Context::remove_last_key() -> void {
+    chains.reset({get_current_chain()});
+    auto& chain = get_current_chain();
+
+    // delete a key from the word
+    auto& word = chain.back();
+    word.raw().pop_back();
+    word.protection = ProtectionLevel::None;
+    if(word.raw().empty()) {
+        chain.pop_back();
+    }
+
+    chain = engine.convert_wordchain(chain, true)[0];
+    if(chain.empty()) {
+        chains.clear();
+    } else {
+        cursor = chain.size() - 1;
+    }
+}
+
 auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
     using enum Actions;
     auto& panel  = context.inputPanel();
@@ -249,23 +269,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         if(chains.empty()) {
             break;
         }
-        chains.reset({get_current_chain()});
-        auto& chain = get_current_chain();
-
-        // delete a key from the word
-        auto& word = chain.back();
-        word.raw().pop_back();
-        word.protection = ProtectionLevel::None;
-        if(word.raw().empty()) {
-            chain.pop_back();
-        }
-
-        chain = engine.convert_wordchain(chain, true)[0];
-        if(chain.empty()) {
-            chains.clear();
-        } else {
-            cursor = chain.size() - 1;
-        }
+        remove_last_key();
         apply_candidates();
 
         goto end;
@@ -526,6 +530,19 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         const auto c8 = press_event_to_single_char(event);
         if(!c8 || !std::isprint(*c8) || (*c8 == ' ' && chains.empty())) {
             break;
+        }
+        // "jk": commit preedit, leave ime and send escape to the client (for vim users mapping "jk" to <esc>)
+        if(share.jk_escape && *c8 == 'k' && !chains.empty() && get_current_chain().back().raw().ends_with('j')) {
+            remove_last_key();
+            if(!chains.empty()) {
+                commit_wordchain();
+                chains.clear();
+            }
+            share.instance->deactivate(); // operates on the focused context, which is this one
+            context.forwardKey(fcitx::Key(FcitxKey_Escape), false);
+            context.forwardKey(fcitx::Key(FcitxKey_Escape), true);
+            event.filterAndAccept();
+            return;
         }
         apply_candidates();
         append_key(*c8);

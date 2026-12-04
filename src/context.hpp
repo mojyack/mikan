@@ -29,6 +29,7 @@ class Context final : public fcitx::InputContextProperty {
     auto build_keys_text() const -> std::string;
     auto apply_candidates() -> void;
     auto append_key(char key) -> void;
+    auto remove_last_key() -> void;
     auto handle_key_event_normal(fcitx::KeyEvent& event) -> void;
     auto handle_deactivate_normal() -> void;
 
