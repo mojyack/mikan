@@ -11,20 +11,12 @@ class CandidateWord : public fcitx::CandidateWord {
     auto select(fcitx::InputContext* inputContext) const -> void override {}
 
     CandidateWord(fcitx::Text text) : fcitx::CandidateWord(std::move(text)) {}
-
-    ~CandidateWord() {}
 };
 
 enum class CandidateListKind {
     CandidateList,
     KanaDisplay,
 };
-
-template <class C, class B>
-    requires std::derived_from<C, B>
-auto downcast(const B* const ptr) -> C* {
-    return (C*)((std::byte*)(ptr) - ((std::byte*)(B*)(C*)(0x1000) - (std::byte*)(C*)(0x1000)));
-}
 
 class CandidateListBase : public fcitx::CandidateList {
   protected:
@@ -35,6 +27,11 @@ class CandidateListBase : public fcitx::CandidateList {
 
     auto get_candidates() const -> const Candidates* {
         return candidates;
+    }
+
+    auto label(const int /*idx*/) const -> const fcitx::Text& override {
+        const static auto label = fcitx::Text("");
+        return label;
     }
 
     auto layoutHint() const -> fcitx::CandidateLayoutHint override {
@@ -65,11 +62,6 @@ class CandidateList : public CandidateListBase,
 
   public:
     // CandidateList
-    auto label(const int idx) const -> const fcitx::Text& override {
-        const static auto label = fcitx::Text("");
-        return label;
-    }
-
     auto candidate(const int idx) const -> const CandidateWord& override {
         return *words[index_to_global(idx)];
     }
@@ -94,19 +86,11 @@ class CandidateList : public CandidateListBase,
     }
 
     auto prev() -> void override {
-        if(hasPrev()) {
-            candidates->set_index_wrapped((currentPage() - 1) * page_size);
-        } else {
-            candidates->set_index_wrapped((totalPages() - 1) * page_size);
-        }
+        setPage(hasPrev() ? currentPage() - 1 : totalPages() - 1);
     }
 
     auto next() -> void override {
-        if(hasNext()) {
-            candidates->set_index_wrapped((currentPage() + 1) * page_size);
-        } else {
-            candidates->set_index_wrapped(0);
-        }
+        setPage(hasNext() ? currentPage() + 1 : 0);
     }
 
     auto usedNextBefore() const -> bool override {
@@ -159,13 +143,8 @@ class KanaDisplay : public CandidateListBase {
     }
 
   public:
-    auto upate_text(std::string str) {
+    auto update_text(std::string str) {
         text.update_text(std::move(str));
-    }
-
-    auto label(const int /*idx*/) const -> const fcitx::Text& override {
-        const static auto label = fcitx::Text("");
-        return label;
     }
 
     auto candidate(const int /*idx*/) const -> const CandidateWord& override {

@@ -13,7 +13,7 @@ auto get_candidate_list_base(fcitx::InputContext& context) -> CandidateListBase*
         return nullptr;
     }
 
-    return downcast<CandidateListBase>(sp.get());
+    return static_cast<CandidateListBase*>(sp.get());
 }
 
 auto is_candidate_list_for(fcitx::InputContext& context, const Candidates* const candidates) -> bool {
@@ -69,11 +69,8 @@ auto Context::get_current_chain() const -> const WordChain& {
 }
 
 auto Context::commit_wordchain() -> void {
-    chains.reset({get_current_chain()});
-    auto text = std::string();
-    for(const auto& word : get_current_chain()) {
-        text += word.feature();
-    }
+    const auto text = join_features(get_current_chain());
+    chains.clear();
     context.commitString(text);
 }
 
@@ -167,37 +164,20 @@ auto Context::remove_last_key() -> void {
     }
 }
 
-auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
-    using enum Actions;
-    auto& panel  = context.inputPanel();
-    auto  accept = true;
+auto Context::reconvert_keeping_cursor(WordChain& chain) -> void {
+    const auto char_cursor = cursor_in_chars(chain, cursor);
+    chain                  = engine.convert_wordchain(chain, true)[0];
+    cursor                 = cursor_in_words(chain, char_cursor);
+    apply_candidates();
+}
 
-    // handle enter command mode
-    do {
-        if(!share.key_config.match(EnterCommandMode, event)) {
-            break;
-        }
-        // do not enter to command mode while typing
-        if(!chains.empty()) {
-            break;
-        }
-        command_mode_context.emplace();
-        handle_key_event_command(event);
-        return;
-    } while(0);
+auto Context::handle_edit_key(const fcitx::KeyEvent& event) -> bool {
+    using enum Actions;
+    const auto& keys = share.key_config;
 
     // handle candidates
-    do {
-        const auto action = share.key_config.match({CandidateNext, CandidatePrev, CandidatePageNext, CandidatePagePrev}, event);
-        if(!action) {
-            break;
-        }
-        if(!context.inputPanel().candidateList() && action != CandidateNext) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
+    if(const auto action = keys.match({CandidateNext, CandidatePrev, CandidatePageNext, CandidatePagePrev}, event);
+       action && (context.inputPanel().candidateList() || action == CandidateNext)) {
         chains.reset({get_current_chain()});
         auto& chain = get_current_chain();
 
@@ -231,9 +211,6 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             new_word.protection = ProtectionLevel::PreserveTranslation;
             word                = std::move(new_word);
         }
-        if(!word.has_candidates()) {
-            goto end;
-        }
 
         if(!is_candidate_list_for(context, &word)) {
             context.inputPanel().setCandidateList(std::make_unique<CandidateList>(&word, share.candidate_page_size));
@@ -251,39 +228,23 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         case CandidatePageNext:
             candidate_list->toPageable()->prev();
             break;
-        case CandidatePagePrev:
-            candidate_list->toPageable()->next();
-            break;
         default:
+            candidate_list->toPageable()->next();
             break;
         }
         context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
-        goto end;
-    } while(0);
+        return true;
+    }
 
     // handle delete
-    do {
-        if(!share.key_config.match(Backspace, event)) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
+    if(keys.match(Backspace, event)) {
         remove_last_key();
         apply_candidates();
-
-        goto end;
-    } while(0);
+        return true;
+    }
 
     // handle reinterpret wordchain
-    do {
-        const auto action = share.key_config.match({ReinterpretNext, ReinterpretPrev}, event);
-        if(!action) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
+    if(const auto action = keys.match({ReinterpretNext, ReinterpretPrev}, event)) {
         if(chains.get_data_size() < 2) {
             chains.reset(engine.convert_wordchain(get_current_chain(), false));
         }
@@ -302,66 +263,43 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             word.protection = ProtectionLevel::PreserveTranslation;
         }
         cursor = chain.size() - 1;
-        goto end;
-    } while(0);
+        return true;
+    }
 
     // handle commit wordchain
-    do {
-        if(!share.key_config.match(Commit, event)) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-
+    if(keys.match(Commit, event)) {
         commit_wordchain();
-        chains.clear();
         apply_candidates();
-        goto end;
-    } while(0);
+        return true;
+    }
 
-    // handle move cursor
-    do {
-        const auto action = share.key_config.match({WordNext, WordPrev}, event);
-        if(!action) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        const auto& chain = get_current_chain();
+    // the rest of the actions edit the current chain
+    const auto action = keys.match({WordNext, WordPrev, SplitWordLeft, SplitWordRight, MergeWordsLeft, MergeWordsRight, TakeFromLeft, TakeFromRight, GiveToLeft, GiveToRight, ConvertKatakana, ConvertEnglish}, event);
+    if(!action) {
+        return false;
+    }
+    chains.reset({get_current_chain()});
+    auto& chain = get_current_chain();
+    auto& word  = chain[cursor];
 
-        const auto forward    = action == WordNext;
-        const auto new_cursor = int(cursor) + (forward ? 1 : -1);
+    switch(*action) {
+    case WordNext:
+    case WordPrev: {
+        const auto new_cursor = int(cursor) + (action == WordNext ? 1 : -1);
         if(new_cursor >= int(chain.size()) || new_cursor < 0) {
-            goto end;
+            return true;
         }
-
-        // move cursor
         cursor = new_cursor;
         apply_candidates();
-        goto end;
-    } while(0);
-
-    // handle split word
-    do {
-        const auto action = share.key_config.match({SplitWordLeft, SplitWordRight}, event);
-        if(!action) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        auto& chain = get_current_chain();
-
+    } break;
+    case SplitWordLeft:
+    case SplitWordRight: {
         const auto left      = action == SplitWordLeft;
-        const auto raw       = chain[cursor].raw();
-        const auto split_pos = left ? head_keys_length(chain[cursor]) : raw.size() - tail_keys_length(chain[cursor]);
+        const auto raw       = word.raw();
+        const auto split_pos = left ? head_keys_length(word) : raw.size() - tail_keys_length(word);
         if(split_pos == 0 || split_pos >= raw.size()) {
             // cannot split this anymore
-            goto end;
+            return true;
         }
 
         auto& b = *chain.insert(chain.begin() + cursor + 1, Word());
@@ -370,83 +308,44 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
             cursor += 1;
         }
 
-        // split 'a' into two
-        a = Word::from_raw(raw.substr(0, split_pos));
-        b = Word::from_raw(raw.substr(split_pos));
-
-        // protect them
+        // split 'a' into two and protect them
+        a            = Word::from_raw(raw.substr(0, split_pos));
+        b            = Word::from_raw(raw.substr(split_pos));
         a.protection = ProtectionLevel::PreserveSeparation;
         b.protection = ProtectionLevel::PreserveSeparation;
-
-        // save current cursor
-        const auto char_cursor = cursor_in_chars(chain, cursor);
-
-        chain  = engine.convert_wordchain(chain, true)[0];
-        cursor = cursor_in_words(chain, char_cursor);
-        apply_candidates();
-        goto end;
-    } while(0);
-
-    // handle merge words
-    do {
-        const auto action = share.key_config.match({MergeWordsLeft, MergeWordsRight}, event);
-        if(!action) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        auto& chain = get_current_chain();
-
-        const auto left        = share.key_config.match(MergeWordsLeft, event);
+        reconvert_keeping_cursor(chain);
+    } break;
+    case MergeWordsLeft:
+    case MergeWordsRight: {
+        const auto left        = action == MergeWordsLeft;
         const auto merge_index = int(cursor) + (left ? -1 : 1);
         if(merge_index >= int(chain.size()) || merge_index < 0) {
-            goto end;
+            return true;
         }
 
-        auto& a = chain[cursor].raw();
+        auto& a = word.raw();
         auto& b = chain[merge_index].raw();
-        PRINT("a={}, b={}", a, b);
         // merge them
-        chain[cursor].raw()      = left ? b + a : a + b;
-        chain[cursor].protection = ProtectionLevel::PreserveSeparation;
+        a               = left ? b + a : a + b;
+        word.protection = ProtectionLevel::PreserveSeparation;
         if(left) {
             cursor -= 1;
         }
 
         // remove merged word
         chain.erase(chain.begin() + merge_index);
-
-        // save current cursor
-        const auto char_cursor = cursor_in_chars(chain, cursor);
-
-        // translate
-        chain  = engine.convert_wordchain(chain, true)[0];
-        cursor = cursor_in_words(chain, char_cursor);
-        apply_candidates();
-        goto end;
-    } while(0);
-
-    // handle move separator
-    do {
-        const auto action = share.key_config.match({TakeFromLeft, TakeFromRight, GiveToLeft, GiveToRight}, event);
-        if(!action) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        auto& chain = get_current_chain();
-
+        reconvert_keeping_cursor(chain);
+    } break;
+    case TakeFromLeft:
+    case TakeFromRight:
+    case GiveToLeft:
+    case GiveToRight: {
         const auto target_index = int(cursor) + (action == TakeFromLeft || action == GiveToLeft ? -1 : 1);
         const auto take         = action == TakeFromLeft || action == TakeFromRight;
         if(target_index >= int(chain.size()) || target_index < 0) {
-            goto end;
+            return true;
         }
 
-        auto& word   = chain[cursor];
         auto& target = chain[target_index];
         auto& giver  = take ? target : word;
         auto& taker  = take ? word : target;
@@ -454,7 +353,7 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         const auto head = action == TakeFromRight || action == GiveToLeft;
         const auto size = head ? head_keys_length(giver) : tail_keys_length(giver);
         if(size >= giver.raw().size()) {
-            goto end;
+            return true;
         }
         if(head) {
             taker.raw() += giver.raw().substr(0, size);
@@ -465,78 +364,44 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         }
         word.protection   = ProtectionLevel::PreserveSeparation;
         target.protection = ProtectionLevel::PreserveSeparation;
-
-        // save current cursor
-        const auto char_cursor = cursor_in_chars(chain, cursor);
-
-        chain  = engine.convert_wordchain(chain, true)[0];
-        cursor = cursor_in_words(chain, char_cursor);
-        apply_candidates();
-        goto end;
-    } while(0);
-
-    // handle convert katakana
-    do {
-        if(!share.key_config.match(Actions::ConvertKatakana, event)) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        auto& chain = get_current_chain();
-
-        auto& word = chain[cursor];
-
-        auto katakana32 = std::u32string();
-        for(const auto c : u8tou32(word_kana(chain, cursor))) {
-            if(const auto p = hiragana_katakana_table.find(c); p != hiragana_katakana_table.end()) {
-                katakana32 += p->second;
-            } else {
-                katakana32 += c;
+        reconvert_keeping_cursor(chain);
+    } break;
+    default: { // ConvertKatakana, ConvertEnglish
+        const auto english = action == ConvertEnglish;
+        auto       text    = word.raw();
+        if(!english) {
+            auto katakana32 = std::u32string();
+            for(const auto c : u8tou32(word_kana(chain, cursor))) {
+                const auto p = hiragana_katakana_table.find(c);
+                katakana32 += p != hiragana_katakana_table.end() ? p->second : c;
             }
+            text = u32tou8(katakana32);
         }
         word.candidates.resize(2);
-        word.candidates[1] = u32tou8(katakana32);
+        word.candidates[1] = std::move(text);
         word.protection    = ProtectionLevel::PreserveTranslation;
-        word.english       = false;
-
+        word.english       = english;
         apply_candidates();
-        goto end;
-    } while(0);
+    } break;
+    }
+    return true;
+}
 
-    // handle convert english
-    do {
-        if(!share.key_config.match(Actions::ConvertEnglish, event)) {
-            break;
-        }
-        if(chains.empty()) {
-            break;
-        }
-        chains.reset({get_current_chain()});
-        auto& word = get_current_chain()[cursor];
-
-        word.candidates.resize(2);
-        word.candidates[1] = word.raw();
-        word.protection    = ProtectionLevel::PreserveTranslation;
-        word.english       = true;
-
-        apply_candidates();
-        goto end;
-    } while(0);
-
-    // handle keys
-    do {
-        const auto c8 = press_event_to_single_char(event);
-        if(!c8 || !std::isprint(*c8) || (*c8 == ' ' && chains.empty())) {
-            break;
-        }
+auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
+    auto accept = true;
+    if(chains.empty() && share.key_config.match(Actions::EnterCommandMode, event)) {
+        // do not enter to command mode while typing
+        command_mode_context.emplace();
+        handle_key_event_command(event);
+        return;
+    } else if(!chains.empty() && handle_edit_key(event)) {
+        // handled
+    } else if(const auto c8 = press_event_to_single_char(event); c8 && std::isprint(*c8) && !(*c8 == ' ' && chains.empty())) {
         // "jk": commit preedit, leave ime and send escape to the client (for vim users mapping "jk" to <esc>)
         if(share.jk_escape && *c8 == 'k' && !chains.empty() && get_current_chain().back().raw().ends_with('j')) {
             remove_last_key();
             if(!chains.empty()) {
                 commit_wordchain();
-                chains.clear();
             }
             share.instance->deactivate(); // operates on the focused context, which is this one
             context.forwardKey(fcitx::Key(FcitxKey_Escape), false);
@@ -546,15 +411,13 @@ auto Context::handle_key_event_normal(fcitx::KeyEvent& event) -> void {
         }
         apply_candidates();
         append_key(*c8);
-        goto end;
-    } while(0);
+    } else {
+        accept = false;
+    }
 
-    accept = false;
-
-end:
     if(accept) {
         event.filterAndAccept();
-        panel.setClientPreedit(build_preedit_text());
+        context.inputPanel().setClientPreedit(build_preedit_text());
         context.updatePreedit();
     } else if(!chains.empty()) {
         event.filterAndAccept();
@@ -569,13 +432,10 @@ end:
             context.inputPanel().setCandidateList(std::make_unique<KanaDisplay>(nullptr, build_keys_text()));
             context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
         } else if(base->get_kind() == CandidateListKind::KanaDisplay) {
-            const auto display = downcast<KanaDisplay>(base);
-            display->upate_text(build_keys_text());
+            static_cast<KanaDisplay*>(base)->update_text(build_keys_text());
             context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
         }
     }
-
-    return;
 }
 
 auto Context::handle_deactivate_normal() -> void {
@@ -585,7 +445,6 @@ auto Context::handle_deactivate_normal() -> void {
     context.updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
     if(!chains.empty()) {
         commit_wordchain();
-        chains.clear();
     }
 }
 

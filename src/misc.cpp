@@ -42,20 +42,18 @@ auto u8tou32(const std::string_view u8) -> std::u32string {
     return u32;
 }
 
-auto u32tou8(const std::u32string_view u32) -> std::string {
-    auto u8 = std::string();
-    for(const auto c : u32) {
-        auto buffer = std::array<char, FCITX_UTF8_MAX_LENGTH>();
-        fcitx_ucs4_to_utf8(c, buffer.data());
-        u8 += buffer.data();
-    }
-    return u8;
-}
-
 auto u32tou8(const char32_t u32) -> std::string {
     auto buffer = std::array<char, FCITX_UTF8_MAX_LENGTH>();
     fcitx_ucs4_to_utf8(u32, buffer.data());
     return buffer.data();
+}
+
+auto u32tou8(const std::u32string_view u32) -> std::string {
+    auto u8 = std::string();
+    for(const auto c : u32) {
+        u8 += u32tou8(c);
+    }
+    return u8;
 }
 
 auto kana_to_romaji(const std::string_view kana) -> std::optional<std::string> {

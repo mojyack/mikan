@@ -1,4 +1,6 @@
 #pragma once
+#include <algorithm>
+
 #include <fcitx-utils/key.h>
 #include <fcitx-utils/keysym.h>
 #include <fcitx/event.h>
@@ -32,8 +34,6 @@ enum class Actions : size_t {
 
 struct KeyConfigKey {
     fcitx::Key key;
-    bool       on_press   = true;
-    bool       on_release = false;
 
     KeyConfigKey(fcitx::KeySym sym, fcitx::KeyStates state = fcitx::KeyStates()) : key(fcitx::Key(sym, state)) {}
 };
@@ -56,13 +56,7 @@ struct KeyConfig {
     }
 
     auto match(const Actions action, const fcitx::KeyEvent& event) const -> bool {
-        const auto& key = event.key();
-        for(const auto& k : keys[static_cast<size_t>(action)]) {
-            if(key.check(k.key) && ((k.on_press && !event.isRelease()) || (k.on_release && event.isRelease()))) {
-                return true;
-            }
-        }
-        return false;
+        return !event.isRelease() && std::ranges::any_of(keys[static_cast<size_t>(action)], [&](const KeyConfigKey& k) { return event.key().check(k.key); });
     }
 };
 } // namespace mikan

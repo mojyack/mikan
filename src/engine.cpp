@@ -8,29 +8,12 @@
 #include "util/charconv.hpp"
 #include "util/split.hpp"
 
+namespace mikan::engine {
 namespace {
 auto split_strip(const std::string_view str, const std::string_view dlm = " ") -> std::vector<std::string_view> {
     auto vec = split(str, dlm);
     std::erase(vec, "");
     return vec;
-}
-} // namespace
-
-namespace mikan::engine {
-namespace {
-auto build_raw_and_constraints(const WordChain& chain, const bool ignore_protection) -> std::pair<std::string, std::vector<FeatureConstriant>> {
-    auto feature_constriants = std::vector<FeatureConstriant>();
-    auto buffer              = std::string();
-    for(const auto& word : chain) {
-        const auto& raw = word.raw();
-        if(!ignore_protection && word.protection != ProtectionLevel::None) {
-            auto begin = buffer.size();
-            auto end   = begin + raw.size();
-            feature_constriants.emplace_back(FeatureConstriant{begin, end, &word});
-        }
-        buffer += raw;
-    }
-    return std::make_pair(buffer, feature_constriants);
 }
 
 auto load_text_dictionary(const char* const path, std::vector<UserEntry>& defs) -> bool {
@@ -119,43 +102,43 @@ auto Engine::reload_user_dictionary() -> bool {
 auto Engine::convert_wordchain(const WordChain& source, const bool best_only, const bool ignore_protection) const -> WordChains {
     constexpr auto N_BEST_LIMIT = 30uz;
 
-    auto result                   = WordChains();
-    const auto [raw, constraints] = build_raw_and_constraints(source, ignore_protection);
-    {
-        auto cs = std::vector<Constraint>();
-        for(const auto& c : constraints) {
-            const auto& word = *c.word;
-            cs.push_back({c.begin, c.end, word.protection == ProtectionLevel::PreserveTranslation ? std::optional<std::string_view>(word.feature()) : std::nullopt});
+    auto raw             = std::string();
+    auto constraints     = std::vector<Constraint>();
+    auto protected_words = std::vector<const Word*>();
+    for(const auto& word : source) {
+        if(!ignore_protection && word.protection != ProtectionLevel::None) {
+            constraints.push_back({raw.size(), raw.size() + word.raw().size(), word.protection == ProtectionLevel::PreserveTranslation ? std::optional<std::string_view>(word.feature()) : std::nullopt});
+            protected_words.push_back(&word);
         }
-        for(auto& path : convert(*share.primary_vocabulary, share.english_words, raw, cs, best_only ? 1 : N_BEST_LIMIT)) {
-            auto& chain = result.emplace_back();
-            for(auto& node : path) {
-                auto& word = chain.emplace_back(Word::from_raw(std::string(node.raw)));
-                word.candidates.emplace_back(std::move(node.surface));
-                word.english = node.english;
-            }
-        }
+        raw += word.raw();
     }
-    if(ignore_protection) {
-        return result;
+
+    auto result = WordChains();
+    for(auto& path : convert(*share.primary_vocabulary, share.english_words, raw, constraints, best_only ? 1 : N_BEST_LIMIT)) {
+        auto& chain = result.emplace_back();
+        for(auto& node : path) {
+            auto& word = chain.emplace_back(Word::from_raw(std::string(node.raw)));
+            word.candidates.emplace_back(std::move(node.surface));
+            word.english = node.english;
+        }
     }
 
     // retrive protected wordchain
-    for(auto& r : result) {
+    for(auto& chain : result) {
         auto total_bytes = 0uz;
-        auto constraint  = constraints.cbegin();
-        for(auto& word : r) {
-            if(constraint == constraints.cend()) {
+        auto i           = 0uz;
+        for(auto& word : chain) {
+            if(i == constraints.size()) {
                 break;
             }
-            if(total_bytes == constraint->begin) {
+            if(total_bytes == constraints[i].begin) {
                 // this is a word from a protected one
-                word.protection = constraint->word->protection;
+                word.protection = protected_words[i]->protection;
                 if(word.protection == ProtectionLevel::PreserveTranslation) {
-                    word = *constraint->word;
+                    word = *protected_words[i];
                 }
-                constraint += 1;
-            } else if(total_bytes > constraint->begin) {
+                i += 1;
+            } else if(total_bytes > constraints[i].begin) {
                 PANIC("protected word lost");
             }
             total_bytes += word.raw().size();

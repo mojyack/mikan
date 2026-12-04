@@ -3,12 +3,6 @@
 #include "word.hpp"
 
 namespace mikan::engine {
-struct FeatureConstriant {
-    size_t      begin;
-    size_t      end;
-    const Word* word;
-};
-
 class Engine {
   private:
     Share&                   share;

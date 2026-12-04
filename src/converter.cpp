@@ -103,22 +103,23 @@ auto convert(const Dictionary& dic, const std::span<const std::string> english, 
         nodes.push_back({begin, end, entry, known, kind, best});
         return nodes.size() - 1;
     };
-    const auto add_english = [&](const size_t begin, const size_t end, const int cost) {
-        auto e    = dic.unknown();
-        e.reading = e.surface = keys.substr(begin, end - begin);
+    // node of a text not in the dictionary
+    const auto add_literal = [&](const size_t begin, const size_t end, const std::string_view text, const int cost, const bool known, const Kind kind, const uint16_t id = 0) {
+        auto e = dic.unknown();
+        if(id != 0) {
+            e.lid = e.rid = id;
+        }
+        e.reading = e.surface = text;
         e.cost                = cost;
-        ends[end].push_back(add_node(begin, end, e, true, Kind::English));
+        ends[end].push_back(add_node(begin, end, e, known, kind));
     };
     // known english words may be sahen nouns, like "postする"
     const auto add_english_word = [&](const size_t begin, const size_t end) {
-        const auto cost = has_upper(keys.substr(begin, end - begin)) ? english_upper_cost : english_cost;
-        add_english(begin, end, cost);
+        const auto span = keys.substr(begin, end - begin);
+        const auto cost = has_upper(span) ? english_upper_cost : english_cost;
+        add_literal(begin, end, span, cost, true, Kind::English);
         if(const auto id = dic.sahen_id(); id != 0) {
-            auto e = dic.unknown();
-            e.lid = e.rid = id;
-            e.reading = e.surface = keys.substr(begin, end - begin);
-            e.cost                = cost;
-            ends[end].push_back(add_node(begin, end, e, true, Kind::English));
+            add_literal(begin, end, span, cost, true, Kind::English, id);
         }
     };
 
@@ -144,11 +145,7 @@ auto convert(const Dictionary& dic, const std::span<const std::string> english, 
                 found = true;
             }
             if(!found) {
-                auto e    = dic.unknown();
-                e.reading = reading;
-                e.surface = c->surface.value_or(reading);
-                e.cost    = 0;
-                ends[c->end].push_back(add_node(pos, c->end, e, c->surface.has_value(), c->surface == span ? Kind::English : Kind::Other));
+                add_literal(pos, c->end, c->surface.value_or(reading), 0, c->surface.has_value(), c->surface == span ? Kind::English : Kind::Other);
             }
             continue;
         }
@@ -196,16 +193,13 @@ auto convert(const Dictionary& dic, const std::span<const std::string> english, 
                 found = true;
             } else if(std::isupper(keys[pos])) {
                 // capitalized unknown word
-                add_english(pos, end, english_unknown_cost * int(span.size()));
+                add_literal(pos, end, span, english_unknown_cost * int(span.size()), true, Kind::English);
                 found = true;
             }
         }
 
         if(keys[pos] == '-' && can_span(pos, pos + 1)) {
-            auto e    = dic.unknown();
-            e.reading = e.surface = keys.substr(pos, 1);
-            e.cost                = 0;
-            ends[pos + 1].push_back(add_node(pos, pos + 1, e, true, Kind::Hyphen));
+            add_literal(pos, pos + 1, keys.substr(pos, 1), 0, true, Kind::Hyphen);
         }
 
         if(!found) {
@@ -216,9 +210,7 @@ auto convert(const Dictionary& dic, const std::span<const std::string> english, 
                 end = pos + 1;
             }
             const auto& text = texts.emplace_back(keys_to_kana(keys.substr(pos, end - pos), keys.substr(end)));
-            auto        e    = dic.unknown();
-            e.reading = e.surface = text;
-            ends[end].push_back(add_node(pos, end, e, false, kind));
+            add_literal(pos, end, text, dic.unknown().cost, false, kind);
         }
     }
     const auto eos = add_node(len, len, {}, true, Kind::Other);

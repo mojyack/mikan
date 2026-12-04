@@ -17,11 +17,8 @@ class WordChainCandidates : public Candidates {
 
     auto get_labels() const -> std::vector<std::string> {
         auto labels = std::vector<std::string>();
-        for(auto& s : data) {
-            auto& label = labels.emplace_back();
-            for(auto& p : s) {
-                label += p.feature();
-            }
+        for(const auto& chain : data) {
+            labels.emplace_back(join_features(chain));
         }
         return labels;
     }

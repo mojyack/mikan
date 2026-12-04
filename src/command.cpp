@@ -39,11 +39,8 @@ struct KanaArgumentCommand : Command {
             }
 
             // delete character from the word
-            const auto back = pop_back_u8(raw);
             // try to disassemble the kana character into romaji
-            auto kana8 = std::array<char, FCITX_UTF8_MAX_LENGTH>();
-            fcitx_ucs4_to_utf8(back, kana8.data());
-            if(auto romaji = kana_to_romaji(kana8.data())) {
+            if(auto romaji = kana_to_romaji(u32tou8(pop_back_u8(raw)))) {
                 to_kana = std::move(*romaji);
                 pop_back_u8(to_kana);
             }
@@ -216,8 +213,7 @@ auto Context::handle_key_event_command(fcitx::KeyEvent& event) -> void {
         if(*c8 == ' ') {
             ctx.handler.reset(find_command(ctx.command));
             if(ctx.handler) {
-                ctx.handler->ctx  = this;
-                ctx.handler->cctx = &ctx;
+                ctx.handler->ctx = this;
                 if(!ctx.handler->init()) {
                     ctx.command.clear();
                     ctx.handler.reset();

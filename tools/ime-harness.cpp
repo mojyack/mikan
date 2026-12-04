@@ -21,10 +21,7 @@ auto main() -> int {
                 committed += engine.append_key(chain, c, share.auto_commit_threshold);
             }
         }
-        for(const auto& word : chain) {
-            committed += word.feature();
-        }
-        std::println("{}", committed);
+        std::println("{}{}", committed, join_features(chain));
     }
     return 0;
 }

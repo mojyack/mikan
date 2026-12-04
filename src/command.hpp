@@ -6,12 +6,10 @@
 #include <fcitx/text.h>
 
 namespace mikan {
-struct CommandModeContext;
 class Context;
 
 struct Command {
-    Context*            ctx;
-    CommandModeContext* cctx;
+    Context* ctx;
 
     auto show_message(std::string message) -> void;
 
@@ -31,7 +29,6 @@ struct Command {
 };
 
 struct CommandModeContext {
-    std::string              to_kana;
     std::string              command;
     std::unique_ptr<Command> handler;
 };

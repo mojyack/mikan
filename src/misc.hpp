@@ -20,24 +20,9 @@ auto contains(const T& vec, const E& elm) -> bool {
     return std::find(vec.begin(), vec.end(), elm) != vec.end();
 }
 
-template <typename T, typename E, typename P>
-auto contains(const T& vec, const E& elm, P pred) -> bool {
-    return std::find_if(vec.begin(), vec.end(), [&elm, &pred](const E& o) { return pred(elm, o); }) != vec.end();
-}
-
 template <typename T>
 auto emplace_unique(std::vector<T>& vec, const T& elm) -> bool {
     if(contains(vec, elm)) {
-        return false;
-    } else {
-        vec.emplace_back(elm);
-        return true;
-    }
-}
-
-template <typename T, typename P>
-auto emplace_unique(std::vector<T>& vec, const T& elm, P pred) -> bool {
-    if(contains(vec, elm, pred)) {
         return false;
     } else {
         vec.emplace_back(elm);

@@ -33,4 +33,6 @@ struct Word : Candidates {
 
 using WordChain  = std::vector<Word>;
 using WordChains = std::vector<WordChain>;
+
+auto join_features(const WordChain& chain) -> std::string;
 } // namespace mikan

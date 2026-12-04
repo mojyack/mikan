@@ -30,6 +30,9 @@ class Context final : public fcitx::InputContextProperty {
     auto apply_candidates() -> void;
     auto append_key(char key) -> void;
     auto remove_last_key() -> void;
+    auto reconvert_keeping_cursor(WordChain& chain) -> void;
+    // returns false if no action matched
+    auto handle_edit_key(const fcitx::KeyEvent& event) -> bool;
     auto handle_key_event_normal(fcitx::KeyEvent& event) -> void;
     auto handle_deactivate_normal() -> void;
 

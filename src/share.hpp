@@ -6,7 +6,6 @@
 
 namespace mikan {
 enum class InsertSpaceOptions {
-    None,
     On,
     Off,
     Smart,

@@ -14,24 +14,22 @@ class Factory final : public fcitx::InputMethodEngine {
     engine::Engine             engine;
     fcitx::FactoryFor<Context> factory;
 
+    auto state_of(fcitx::InputContextEvent& event) -> Context* {
+        return event.inputContext()->propertyFor(&factory);
+    }
+
   public:
     auto keyEvent(const fcitx::InputMethodEntry& entry, fcitx::KeyEvent& event) -> void override {
-        auto& context = *event.inputContext();
-        auto  state   = context.propertyFor(&factory);
-        state->handle_key_event(event);
+        state_of(event)->handle_key_event(event);
     }
 
     auto activate(const fcitx::InputMethodEntry& entry, fcitx::InputContextEvent& event) -> void override {
-        auto& context = *event.inputContext();
-        auto  state   = context.propertyFor(&factory);
-        state->handle_activate();
+        state_of(event)->handle_activate();
         event.accept();
     }
 
     auto deactivate(const fcitx::InputMethodEntry& entry, fcitx::InputContextEvent& event) -> void override {
-        auto& context = *event.inputContext();
-        auto  state   = context.propertyFor(&factory);
-        state->handle_deactivate();
+        state_of(event)->handle_deactivate();
         event.accept();
         reset(entry, event);
     }

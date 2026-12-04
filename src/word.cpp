@@ -14,11 +14,7 @@ auto Word::get_data_size() const -> size_t {
 
 auto Word::get_labels() const -> std::vector<std::string> {
     if(candidates.size() > 2) {
-        auto labels = std::vector<std::string>();
-        for(auto i = candidates.begin() + 2; i < candidates.end(); i += 1) {
-            labels.emplace_back(*i);
-        }
-        return labels;
+        return {candidates.begin() + 2, candidates.end()};
     } else {
         return {feature()};
     }
@@ -53,6 +49,14 @@ auto Word::from_raw(std::string raw) -> Word {
     auto word       = Word();
     word.candidates = {std::move(raw)};
     return word;
+}
+
+auto join_features(const WordChain& chain) -> std::string {
+    auto text = std::string();
+    for(const auto& word : chain) {
+        text += word.feature();
+    }
+    return text;
 }
 
 auto Word::from_dictionaries(const std::span<const Dictionary* const> dicts, const Word& source, const std::string_view reading) -> Word {
