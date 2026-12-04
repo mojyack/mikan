@@ -97,6 +97,8 @@ auto main() -> int {
     CHECK(join(r[0]) == "AI|-|Linux|");
     r = convert(dic, english, "AI-kan", {}, 1);
     CHECK(join(r[0]) != "AI|-|缶|");
+    r = convert(dic, english, "AI-4", {}, 1);
+    CHECK(join(r[0]) == "AI|-|4|");
     // english constraint
     c = {{0, std::string_view("kan").size(), "kan"}};
     r = convert(dic, english, "kanji", c, 1);

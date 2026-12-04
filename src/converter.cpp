@@ -23,7 +23,8 @@ enum class Kind : uint8_t {
     Japanese,
     English,
     Space,
-    Hyphen, // literal hyphen, connects english words like "Wi-Fi"
+    Hyphen, // literal hyphen, connects english words and digits like "Wi-Fi", "GPT-4"
+    Digit,  // node beginning with a digit
     Other,
 };
 
@@ -48,10 +49,10 @@ auto has_upper(const std::string_view str) -> bool {
 
 auto extra_cost(const Kind prev, const Kind next) -> int {
     if(prev == Kind::Hyphen) {
-        return next == Kind::English ? -english_space_bonus : hyphen_penalty;
+        return next == Kind::English || next == Kind::Digit ? -english_space_bonus : hyphen_penalty;
     }
     if(next == Kind::Hyphen) {
-        return prev == Kind::English ? 0 : hyphen_penalty;
+        return prev == Kind::English || prev == Kind::Digit ? 0 : hyphen_penalty;
     }
     return prev == Kind::Space && next == Kind::English ? -english_space_bonus : 0;
 }
@@ -90,7 +91,10 @@ auto convert(const Dictionary& dic, const std::span<const std::string> english, 
     auto nodes = std::vector<LatticeNode>{{0, 0, {}, true, Kind::Other, 0}}; // BOS
     auto ends  = std::vector<std::vector<size_t>>(len + 1);                  // nodes ending at the position
     ends[0].push_back(0);
-    const auto add_node = [&](const size_t begin, const size_t end, const Entry& entry, const bool known, const Kind kind) {
+    const auto add_node = [&](const size_t begin, const size_t end, const Entry& entry, const bool known, Kind kind) {
+        if(kind != Kind::English && begin < end && std::isdigit(keys[begin])) {
+            kind = Kind::Digit;
+        }
         auto best = std::numeric_limits<int>::max();
         for(const auto prev : ends[begin]) {
             const auto& p = nodes[prev];
